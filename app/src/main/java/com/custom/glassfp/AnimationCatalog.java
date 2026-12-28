@@ -1,0 +1,107 @@
+package com.custom.glassfp;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+/** Local registry of all animations. IDs 0-10 preserve previously saved preferences. */
+public final class AnimationCatalog {
+    public enum Category {
+        FULLSCREEN("Полноэкранные", "Fullscreen"),
+        ROM("Стили прошивок", "ROM Styles"),
+        CUSTOM("Кастомные / Evolution X", "Custom / Evolution X");
+
+        public final String ru;
+        public final String en;
+        Category(String ru, String en) { this.ru = ru; this.en = en; }
+        public String title(boolean russian) { return russian ? ru : en; }
+    }
+
+    public static final class Entry {
+        public final int id;
+        public final String ru;
+        public final String en;
+        public final Category category;
+        public final boolean fullscreen;
+
+        Entry(int id, String ru, String en, Category category, boolean fullscreen) {
+            this.id = id;
+            this.ru = ru;
+            this.en = en;
+            this.category = category;
+            this.fullscreen = fullscreen;
+        }
+
+        public String title(boolean russian) { return russian ? ru : en; }
+    }
+
+    public static final int FIRST_NEW_ID = 11;
+    public static final int DEFAULT_ID = 8;
+
+    private static final List<Entry> ENTRIES;
+    static {
+        List<Entry> list = new ArrayList<>();
+        list.add(new Entry(0, "Совместная", "Combined", Category.CUSTOM, false));
+        list.add(new Entry(1, "Во весь экран", "Full screen", Category.FULLSCREEN, true));
+        list.add(new Entry(2, "Рябь воды", "Water ripple", Category.CUSTOM, false));
+        list.add(new Entry(3, "Кристалл", "Crystal", Category.CUSTOM, false));
+        list.add(new Entry(4, "Огонь", "Fire", Category.CUSTOM, false));
+        list.add(new Entry(5, "Ветер", "Wind", Category.CUSTOM, false));
+        list.add(new Entry(6, "Гравитация", "Gravity", Category.CUSTOM, false));
+        list.add(new Entry(7, "Молния", "Lightning", Category.CUSTOM, false));
+        list.add(new Entry(8, "Эмодзи 👻", "Emoji 👻", Category.CUSTOM, false));
+        list.add(new Entry(9, "Пружина", "Spring", Category.CUSTOM, false));
+        list.add(new Entry(10, "Иней", "Frost", Category.CUSTOM, false));
+        list.add(new Entry(11, "Хроматическая призма", "Chromatic Prism", Category.FULLSCREEN, true));
+        list.add(new Entry(12, "Варп-туннель", "Warp Tunnel", Category.FULLSCREEN, true));
+        list.add(new Entry(13, "Матрица Nothing", "Nothing Matrix", Category.FULLSCREEN, true));
+        list.add(new Entry(14, "Голографический скан", "Hologram Scan", Category.FULLSCREEN, true));
+        list.add(new Entry(15, "Аврора на весь экран", "Fullscreen Aurora Wave", Category.FULLSCREEN, true));
+        list.add(new Entry(16, "Ударная волна", "Shockwave Glass", Category.FULLSCREEN, true));
+        list.add(new Entry(17, "HyperOS / MIUI Аврора", "HyperOS / MIUI Aurora", Category.ROM, false));
+        list.add(new Entry(18, "MIUI Световые дуги", "MIUI Light / AOD Arcs", Category.ROM, false));
+        list.add(new Entry(19, "ColorOS / OxygenOS Космос", "ColorOS / OxygenOS Cosmos", Category.ROM, false));
+        list.add(new Entry(20, "OxygenOS Рябь", "OxygenOS Ripple", Category.ROM, false));
+        list.add(new Entry(21, "Samsung One UI Рябь", "Samsung One UI Ripple", Category.ROM, false));
+        list.add(new Entry(22, "Кибер", "Cyber", Category.CUSTOM, false));
+        list.add(new Entry(23, "Цветение", "Bloom", Category.CUSTOM, false));
+        list.add(new Entry(24, "Фейерверк", "Fireworks", Category.CUSTOM, false));
+        list.add(new Entry(25, "Электричество", "Electronic", Category.CUSTOM, false));
+        list.add(new Entry(26, "Магия", "Magic", Category.CUSTOM, false));
+        list.add(new Entry(27, "Червоточина", "Wormhole", Category.CUSTOM, false));
+        list.add(new Entry(28, "Сканирование", "Scan", Category.CUSTOM, false));
+        list.add(new Entry(29, "Дым", "Smoke", Category.CUSTOM, false));
+        list.add(new Entry(30, "Минимализм", "Simple / Minimal", Category.CUSTOM, false));
+        ENTRIES = Collections.unmodifiableList(list);
+    }
+
+    private AnimationCatalog() {}
+
+    public static List<Entry> all() { return ENTRIES; }
+
+    public static boolean contains(int id) {
+        for (Entry e : ENTRIES) if (e.id == id) return true;
+        return false;
+    }
+
+    public static Entry findById(int id) {
+        for (Entry e : ENTRIES) if (e.id == id) return e;
+        return ENTRIES.get(DEFAULT_ID);
+    }
+
+    public static boolean isFullscreen(int id) {
+        return contains(id) && findById(id).fullscreen;
+    }
+
+    public static boolean isNewEffect(int id) {
+        return id >= FIRST_NEW_ID && contains(id);
+    }
+
+    /** Returns all entries when category is null. */
+    public static List<Entry> filter(Category category) {
+        if (category == null) return ENTRIES;
+        List<Entry> out = new ArrayList<>();
+        for (Entry e : ENTRIES) if (e.category == category) out.add(e);
+        return Collections.unmodifiableList(out);
+    }
+}

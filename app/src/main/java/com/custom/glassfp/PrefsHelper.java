@@ -49,6 +49,10 @@ public final class PrefsHelper {
         return Math.max(64f, Math.min(125f, 30f * density));
     }
 
+    public static void mirrorCriticalToDeviceProtected(Context ctx) {
+        mirror(ctx);
+    }
+
     public static void mirror(Context ctx) {
         if (!isUserUnlocked(ctx)) return;
         try {

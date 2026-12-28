@@ -469,7 +469,7 @@ public class TouchDetectorOverlayService extends AccessibilityService {
 
         int[] screen = WallpaperExtractor.screenSize(this);
         int screenW = screen[0], screenH = screen[1];
-        boolean fullscreen = mode == LiquidDropView.MODE_FULLSCREEN;
+        boolean fullscreen = AnimationCatalog.isFullscreen(mode);
         int boxW = fullscreen ? screenW : Math.round(effectSize * 3.7f);
         int boxH = fullscreen ? screenH : Math.round(effectSize * 3.7f);
         int left = fullscreen ? 0 : cx - boxW / 2;

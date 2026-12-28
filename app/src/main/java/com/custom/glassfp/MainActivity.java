@@ -89,7 +89,7 @@ public class MainActivity extends Activity {
         posX = prefs.getInt("pos_x", sz[0] / 2);
         posY = prefs.getInt("pos_y", Math.round(sz[1] * 0.73f));
         effectSize = clamp(PrefsHelper.effectSize(prefs), 100, 600);
-        animMode = clamp(prefs.getInt("anim_mode", LiquidDropView.MODE_EMOJI), 0, 10);
+        animMode = AnimationCatalog.findById(prefs.getInt("anim_mode", LiquidDropView.MODE_EMOJI)).id;
         speedPct = clamp(prefs.getInt("anim_speed_pct", 100), 50, 200);
         // Remove settings that only belonged to the standalone app.
         prefs.edit().remove("icon_type").remove("custom_symbol").remove("icon_size")
@@ -150,6 +150,14 @@ public class MainActivity extends Activity {
         gear.setOnClickListener(v -> showSettings());
         header.addView(gear, new LinearLayout.LayoutParams(dp(42), dp(42)));
         top.addView(header);
+
+        catalogButton = AnimationCatalogDialog.createCatalogButton(this, isRu());
+        AnimationCatalogDialog.updateCatalogButton(catalogButton, isRu(), animMode);
+        catalogButton.setOnClickListener(v -> openAnimationCatalog());
+        LinearLayout.LayoutParams catalogLp = new LinearLayout.LayoutParams(-1, -2);
+        catalogLp.topMargin = dp(10);
+        catalogLp.bottomMargin = dp(10);
+        top.addView(catalogButton, catalogLp);
 
         HorizontalScrollView chipScroll = new HorizontalScrollView(this);
         chipScroll.setHorizontalScrollBarEnabled(false);
@@ -403,7 +411,27 @@ public class MainActivity extends Activity {
         b.setText(optical ? tr("Сканер: оптика", "Scanner: optical") : tr("Сканер: ультразвук", "Scanner: ultrasonic"));
     }
 
+    private TextView catalogButton;
+    private AnimationCatalogDialog animationCatalogDialog;
+
+    private void openAnimationCatalog() {
+        if (animationCatalogDialog != null) animationCatalogDialog.dismiss();
+        Bitmap wallpaper = null;
+        if (bgView.getDrawable() instanceof android.graphics.drawable.BitmapDrawable) {
+            wallpaper = ((android.graphics.drawable.BitmapDrawable) bgView.getDrawable()).getBitmap();
+        }
+        animationCatalogDialog = new AnimationCatalogDialog(this, isRu(), animMode, wallpaper, mode -> {
+            animMode = mode;
+            preview.setAnimMode(mode);
+            updateChips();
+            savePrefs();
+            preview.triggerDrop(null);
+        });
+        animationCatalogDialog.show();
+    }
+
     private void updateChips() {
+        AnimationCatalogDialog.updateCatalogButton(catalogButton, isRu(), animMode);
         for (int i = 0; i < chips.size(); i++) {
             boolean sel = i == animMode;
             chips.get(i).setBackground(rounded(sel ? colPrimary : colSecondary, dp(17)));
@@ -749,6 +777,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onDestroy() {
         super.onDestroy();
+        if (animationCatalogDialog != null) animationCatalogDialog.dismiss();
         bg.shutdown();
         ui.removeCallbacksAndMessages(null);
     }

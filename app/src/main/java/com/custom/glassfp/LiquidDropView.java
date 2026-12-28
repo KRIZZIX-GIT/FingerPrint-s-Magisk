@@ -384,6 +384,39 @@ public class LiquidDropView extends View {
         "}";
 
     private final RuntimeShader shader;
+    private RuntimeShader extraShader;
+    private Paint extraPaint;
+    private Shader currentBgShader;
+    private boolean extraBgDirty = true;
+    private boolean thumbnailMode = false;
+    private float thumbnailProgress = 0.35f;
+
+    /** Compact catalog preview driven by the catalog's shared animation ticker. */
+    public void setThumbnailMode(boolean enabled) {
+        thumbnailMode = enabled;
+        isPreviewMode = enabled || isPreviewMode;
+        invalidate();
+    }
+
+    private Bitmap thumbnailWallpaper;
+
+    public void setThumbnailWallpaper(Bitmap bitmap) {
+        thumbnailWallpaper = bitmap;
+        if (getWidth() > 0 && getHeight() > 0) setBackground(bitmap, getWidth(), getHeight(), 0f, 0f);
+    }
+
+    @Override
+    protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+        super.onSizeChanged(w, h, oldw, oldh);
+        if (thumbnailMode && thumbnailWallpaper != null && w > 0 && h > 0) {
+            setBackground(thumbnailWallpaper, w, h, 0f, 0f);
+        }
+    }
+
+    public void setThumbnailProgress(float progress) {
+        thumbnailProgress = progress;
+        invalidate();
+    }
     private final Paint paint;
     private final Paint emojiParticlePaint;
     private final Paint emojiHaloPaint;
@@ -503,6 +536,8 @@ private boolean animActive = false;
         m.postTranslate(dx, dy);
         bgShader.setLocalMatrix(m);
         shader.setInputShader("uBg", bgShader);
+        currentBgShader = bgShader;
+        extraBgDirty = true;
         hasRealBg = true;
         bgShaderBound = true;
     }
@@ -546,17 +581,25 @@ private boolean animActive = false;
         int h = getHeight();
         if (w <= 0 || h <= 0) return;
 
+        if (thumbnailMode) {
+            drawThumbnail(canvas, w, h);
+            return;
+        }
+
         if (!animActive) return;
 
         if (!bgShaderBound) {
             Bitmap dummy = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888);
             dummy.eraseColor(0xFF101C28);
-            shader.setInputShader("uBg", new BitmapShader(dummy, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP));
+            currentBgShader = new BitmapShader(dummy, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+            shader.setInputShader("uBg", currentBgShader);
+            extraBgDirty = true;
             bgShaderBound = true;
         }
         shader.setFloatUniform("uHasBg", hasRealBg ? 1f : 0f);
 
-        float baseDurationNs = (animMode == MODE_FULLSCREEN) ? 1_150_000_000f : 1_050_000_000f;
+        float baseDurationNs = AnimationCatalog.isNewEffect(animMode) ? 1_350_000_000f
+            : (animMode == MODE_FULLSCREEN) ? 1_150_000_000f : 1_050_000_000f;
         float durationNs = baseDurationNs / Math.max(0.2f, animSpeedMultiplier);
         float progress = (System.nanoTime() - animStartNs) / durationNs;
         if (progress >= 1f) {
@@ -583,7 +626,11 @@ private boolean animActive = false;
         shader.setFloatUniform("uProgress", progress);
         shader.setFloatUniform("uMode", (float) animMode);
 
-        canvas.drawRect(0f, 0f, (float) w, (float) h, paint);
+        if (AnimationCatalog.isNewEffect(animMode)) {
+            drawExtra(canvas, w, h, progress);
+        } else {
+            canvas.drawRect(0f, 0f, (float) w, (float) h, paint);
+        }
 
 
         if (animMode == MODE_EMOJI) {
@@ -593,8 +640,69 @@ private boolean animActive = false;
         postInvalidateOnAnimation();
     }
 
+    private void ensureDummyBackground() {
+        if (!bgShaderBound) {
+            Bitmap dummy = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888);
+            dummy.eraseColor(0xFF101C28);
+            currentBgShader = new BitmapShader(dummy, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+            shader.setInputShader("uBg", currentBgShader);
+            extraBgDirty = true;
+            bgShaderBound = true;
+        }
+    }
+
+    private void drawExtra(Canvas canvas, int w, int h, float progress) {
+        ensureDummyBackground();
+        if (extraShader == null) {
+            extraShader = new RuntimeShader(ExtraAnimationShader.SOURCE);
+            extraPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            extraPaint.setShader(extraShader);
+        }
+        if (extraBgDirty) {
+            extraShader.setInputShader("uBg", currentBgShader);
+            extraBgDirty = false;
+        }
+        float maxDistX = Math.max(centerX, w - centerX);
+        float maxDistY = Math.max(centerY, h - centerY);
+        extraShader.setFloatUniform("uHasBg", hasRealBg ? 1f : 0f);
+        extraShader.setFloatUniform("uResolution", (float) w, (float) h);
+        extraShader.setFloatUniform("uScreenOffset", offsetX, offsetY);
+        extraShader.setFloatUniform("uCenter", centerX, centerY);
+        extraShader.setFloatUniform("uLocalMaxRadius", localMaxRadius);
+        extraShader.setFloatUniform("uScreenMaxRadius", (float) Math.hypot(maxDistX, maxDistY) * 1.05f);
+        extraShader.setFloatUniform("uProgress", progress);
+        extraShader.setFloatUniform("uMode", (float) animMode);
+        canvas.drawRect(0f, 0f, (float) w, (float) h, extraPaint);
+    }
+
+    private void drawThumbnail(Canvas canvas, int w, int h) {
+        boolean full = AnimationCatalog.isFullscreen(animMode);
+        centerX = w * 0.5f;
+        centerY = full ? h * 0.68f : h * 0.5f;
+        float dia = Math.min(w, h) * 0.34f;
+        startRadius = dia * 0.52f;
+        localMaxRadius = Math.min(w, h) * 0.48f;
+        float progress = thumbnailProgress;
+        ensureDummyBackground();
+        if (AnimationCatalog.isNewEffect(animMode)) {
+            drawExtra(canvas, w, h, progress);
+            return;
+        }
+        shader.setFloatUniform("uHasBg", hasRealBg ? 1f : 0f);
+        shader.setFloatUniform("uResolution", (float) w, (float) h);
+        shader.setFloatUniform("uScreenOffset", offsetX, offsetY);
+        shader.setFloatUniform("uCenter", centerX, centerY);
+        shader.setFloatUniform("uStartRadius", startRadius);
+        shader.setFloatUniform("uLocalMaxRadius", localMaxRadius);
+        shader.setFloatUniform("uScreenMaxRadius", (float) Math.hypot(Math.max(centerX, w - centerX), Math.max(centerY, h - centerY)) * 1.05f);
+        shader.setFloatUniform("uProgress", progress);
+        shader.setFloatUniform("uMode", (float) animMode);
+        canvas.drawRect(0f, 0f, (float) w, (float) h, paint);
+        if (animMode == MODE_EMOJI) drawEmojiBurstParticles(canvas, progress);
+    }
+
     private void drawEmojiBurstParticles(Canvas canvas, float progress) {
-        float baseScale = Math.max(140f, localMaxRadius * 0.60f);
+        float baseScale = thumbnailMode ? localMaxRadius * 0.60f : Math.max(140f, localMaxRadius * 0.60f);
         for (int i = 0; i < emojiParticles.size(); i++) {
             EmojiParticle p = emojiParticles.get(i);
             float localT = (progress - p.delay) / Math.max(0.2f, 1f - p.delay);

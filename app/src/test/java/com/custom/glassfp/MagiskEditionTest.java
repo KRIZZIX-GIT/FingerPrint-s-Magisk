@@ -170,4 +170,76 @@ public class MagiskEditionTest {
     private static String read(File f) throws Exception {
         return new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8).trim();
     }
+
+    @Test
+    public void animationCatalogEntriesAreValid() {
+        java.util.Set<Integer> ids = new java.util.HashSet<>();
+        java.util.Set<String> english = new java.util.HashSet<>();
+        assertTrue(AnimationCatalog.all().size() >= 20);
+        for (AnimationCatalog.Entry e : AnimationCatalog.all()) {
+            assertTrue("Duplicate ID " + e.id, ids.add(e.id));
+            assertNotNull(e.ru);
+            assertNotNull(e.en);
+            assertFalse(e.ru.trim().isEmpty());
+            assertFalse(e.en.trim().isEmpty());
+            assertTrue("Duplicate name " + e.en, english.add(e.en));
+            assertNotNull(e.category);
+            assertTrue(java.util.Arrays.asList(AnimationCatalog.Category.values()).contains(e.category));
+            assertSame(e, AnimationCatalog.findById(e.id));
+            assertEquals(e.ru, e.title(true));
+            assertEquals(e.en, e.title(false));
+        }
+        int filtered = 0;
+        for (AnimationCatalog.Category c : AnimationCatalog.Category.values()) {
+            assertFalse(AnimationCatalog.filter(c).isEmpty());
+            for (AnimationCatalog.Entry e : AnimationCatalog.filter(c)) {
+                assertEquals(c, e.category);
+                filtered++;
+            }
+        }
+        assertEquals(AnimationCatalog.all().size(), filtered);
+        assertEquals(AnimationCatalog.all(), AnimationCatalog.filter(null));
+    }
+
+    @Test
+    public void animationCatalogPreservesIdsAndFallbacks() {
+        for (int id = 0; id <= 30; id++) {
+            assertTrue(AnimationCatalog.contains(id));
+            assertEquals(id, AnimationCatalog.findById(id).id);
+            assertEquals(id >= 11, AnimationCatalog.isNewEffect(id));
+        }
+        assertEquals(0, LiquidDropView.MODE_COMBO);
+        assertEquals(1, LiquidDropView.MODE_FULLSCREEN);
+        assertEquals(2, LiquidDropView.MODE_RIPPLE);
+        assertEquals(3, LiquidDropView.MODE_PRISM);
+        assertEquals(4, LiquidDropView.MODE_FIRE);
+        assertEquals(5, LiquidDropView.MODE_WIND);
+        assertEquals(6, LiquidDropView.MODE_GRAVITY);
+        assertEquals(7, LiquidDropView.MODE_LIGHTNING);
+        assertEquals(8, LiquidDropView.MODE_EMOJI);
+        assertEquals(9, LiquidDropView.MODE_SPRING);
+        assertEquals(10, LiquidDropView.MODE_FROST);
+        for (int invalid : new int[]{-1, 31, Integer.MIN_VALUE, Integer.MAX_VALUE}) {
+            assertFalse(AnimationCatalog.contains(invalid));
+            assertEquals(LiquidDropView.MODE_EMOJI, AnimationCatalog.findById(invalid).id);
+            assertFalse(AnimationCatalog.isFullscreen(invalid));
+            assertFalse(AnimationCatalog.isNewEffect(invalid));
+        }
+    }
+
+    @Test
+    public void animationCatalogCategoriesAndFullscreenFlags() {
+        for (AnimationCatalog.Entry e : AnimationCatalog.all()) {
+            boolean expected = e.id == 1 || (e.id >= 11 && e.id <= 16);
+            assertEquals("Fullscreen flag for " + e.id, expected, e.fullscreen);
+            assertEquals(expected, AnimationCatalog.isFullscreen(e.id));
+            AnimationCatalog.Category category = expected ? AnimationCatalog.Category.FULLSCREEN
+                : (e.id >= 17 && e.id <= 21) ? AnimationCatalog.Category.ROM
+                : AnimationCatalog.Category.CUSTOM;
+            assertEquals(category, e.category);
+        }
+        assertEquals(7, AnimationCatalog.filter(AnimationCatalog.Category.FULLSCREEN).size());
+        assertEquals(5, AnimationCatalog.filter(AnimationCatalog.Category.ROM).size());
+        assertEquals(19, AnimationCatalog.filter(AnimationCatalog.Category.CUSTOM).size());
+    }
 }
