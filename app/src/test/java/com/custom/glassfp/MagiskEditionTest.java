@@ -203,7 +203,7 @@ public class MagiskEditionTest {
 
     @Test
     public void animationCatalogPreservesIdsAndFallbacks() {
-        for (int id = 0; id <= 53; id++) {
+        for (int id = 0; id <= 79; id++) {
             assertTrue(AnimationCatalog.contains(id));
             assertEquals(id, AnimationCatalog.findById(id).id);
             assertEquals(id >= 11, AnimationCatalog.isNewEffect(id));
@@ -219,7 +219,7 @@ public class MagiskEditionTest {
         assertEquals(8, LiquidDropView.MODE_EMOJI);
         assertEquals(9, LiquidDropView.MODE_SPRING);
         assertEquals(10, LiquidDropView.MODE_FROST);
-        for (int invalid : new int[]{-1, 54, Integer.MIN_VALUE, Integer.MAX_VALUE}) {
+        for (int invalid : new int[]{-1, 80, Integer.MIN_VALUE, Integer.MAX_VALUE}) {
             assertFalse(AnimationCatalog.contains(invalid));
             assertEquals(LiquidDropView.MODE_EMOJI, AnimationCatalog.findById(invalid).id);
             assertFalse(AnimationCatalog.isFullscreen(invalid));
@@ -230,22 +230,22 @@ public class MagiskEditionTest {
     @Test
     public void animationCatalogCategoriesAndFullscreenFlags() {
         for (AnimationCatalog.Entry e : AnimationCatalog.all()) {
-            boolean expected = e.id == 1 || (e.id >= 11 && e.id <= 16) || (e.id >= 42 && e.id <= 44) || (e.id >= 50 && e.id <= 53);
+            boolean expected = e.id == 1 || (e.id >= 11 && e.id <= 16) || (e.id >= 42 && e.id <= 44) || (e.id >= 50 && e.id <= 53) || (e.id >= 62 && e.id <= 71);
             assertEquals("Fullscreen flag for " + e.id, expected, e.fullscreen);
             assertEquals(expected, AnimationCatalog.isFullscreen(e.id));
             AnimationCatalog.Category category = expected ? AnimationCatalog.Category.FULLSCREEN
-                : ((e.id >= 17 && e.id <= 21) || (e.id >= 31 && e.id <= 41) || (e.id >= 46 && e.id <= 49)) ? AnimationCatalog.Category.ROM
+                : ((e.id >= 17 && e.id <= 21) || (e.id >= 31 && e.id <= 41) || (e.id >= 46 && e.id <= 49) || (e.id >= 54 && e.id <= 61)) ? AnimationCatalog.Category.ROM
                 : AnimationCatalog.Category.CUSTOM;
             assertEquals(category, e.category);
         }
-        assertEquals(14, AnimationCatalog.filter(AnimationCatalog.Category.FULLSCREEN).size());
-        assertEquals(20, AnimationCatalog.filter(AnimationCatalog.Category.ROM).size());
-        assertEquals(20, AnimationCatalog.filter(AnimationCatalog.Category.CUSTOM).size());
+        assertEquals(24, AnimationCatalog.filter(AnimationCatalog.Category.FULLSCREEN).size());
+        assertEquals(28, AnimationCatalog.filter(AnimationCatalog.Category.ROM).size());
+        assertEquals(28, AnimationCatalog.filter(AnimationCatalog.Category.CUSTOM).size());
     }
 
     @Test
-    public void animationCatalogContainsAll54AndRomFamilies() {
-        assertEquals(54, AnimationCatalog.all().size());
+    public void animationCatalogContainsAll80AndRomFamilies() {
+        assertEquals(80, AnimationCatalog.all().size());
         java.util.Set<Integer> ids = new java.util.HashSet<>();
         for (AnimationCatalog.Entry e : AnimationCatalog.all()) {
             assertTrue(ids.add(e.id));
@@ -352,18 +352,70 @@ public class MagiskEditionTest {
             assertEquals(anims[i], AnimationCatalog.findById(46 + i).en);
             assertTrue(AnimationCatalog.isNewEffect(46 + i));
         }
-        assertEquals(28, IconPresetCatalog.all().size());
-        for (int id = 0; id < 28; id++) assertEquals(id, IconPresetCatalog.findById(id).id);
-        String[] icons = {"Xiaomi Ultra Ring", "MIUI Classic", "OnePlus McLaren", "Nothing Dot Ring", "One UI Ultra",
-            "Pixel 10 Halo", "Honor MagicOS", "ROG Gaming HUD", "RedMagic Core", "Xperia Minimal",
-            "Touch ID Classic", "Cyber Hex", "Sakura Ring", "Atomic Orbit"};
-        for (int i = 0; i < icons.length; i++) assertEquals(icons[i], IconPresetCatalog.findById(14 + i).en);
+        assertEquals(16, IconPresetCatalog.all().size());
+        for (int id = 0; id < 16; id++) assertEquals(id, IconPresetCatalog.findById(id).id);
+        String[] icons = {"Pixel Obsidian", "One UI Midnight", "HyperOS Onyx", "OnePlus McLaren", "Nothing Dot Black",
+            "Nothing Dot White", "ColorOS Emerald", "OriginOS Pearl", "HarmonyOS Azure", "Xiaomi Ultra Gold",
+            "ROG Tactical", "RedMagic Core", "Cyber Neon", "Touch ID Crimson", "Sakura Night", "Stealth Carbon"};
+        for (int i = 0; i < icons.length; i++) assertEquals(icons[i], IconPresetCatalog.findById(i).en);
         int[] cats = new int[3];
         for (IconPresetCatalog.Entry e : IconPresetCatalog.all()) cats[e.category]++;
-        assertEquals(15, cats[IconPresetCatalog.CAT_ROM]);
-        assertEquals(6, cats[IconPresetCatalog.CAT_GAMING]);
-        assertEquals(7, cats[IconPresetCatalog.CAT_ART]);
+        assertEquals(10, cats[IconPresetCatalog.CAT_ROM]);
+        assertEquals(3, cats[IconPresetCatalog.CAT_GAMING]);
+        assertEquals(3, cats[IconPresetCatalog.CAT_ART]);
         String src = ExtraAnimationShader.SOURCE;
-        for (int m = 11; m <= 53; m++) assertTrue("shader mode " + m, src.contains("m == " + m + ")"));
+        for (int m = 11; m <= 79; m++) assertTrue("shader mode " + m, src.contains("m == " + m + ")"));
+    }
+
+    @Test
+    public void eightyAnimationsAreUniqueAndShaderIsFlat() {
+        assertEquals(80, AnimationCatalog.all().size());
+        java.util.Set<Integer> ids = new java.util.HashSet<>();
+        java.util.Set<String> names = new java.util.HashSet<>();
+        for (AnimationCatalog.Entry e : AnimationCatalog.all()) {
+            assertTrue(ids.add(e.id));
+            assertTrue(names.add(e.en));
+        }
+        for (int id = 0; id < 80; id++) assertTrue(ids.contains(id));
+        String[] added = {"HyperOS Prism", "OxygenOS Nitro", "Nothing Glyph", "ColorOS Jade", "OriginOS Crystal",
+            "HarmonyOS Halo Wave", "RedMagic Reactor", "Xperia Zen", "Solar Eclipse Corona", "Nebula Burst", "Ice Shatter",
+            "Molten Ring", "Ocean Biolume", "Laser Grid", "Prism Shockwave", "Quantum Tunnel", "Phoenix Flame",
+            "Emerald Vortex", "Hex Shield", "Audio Pulse", "Starburst Nova", "Liquid Mercury", "Cyber Crosshair",
+            "Moonlight Mist", "Plasma Arcs", "Glass Pop"};
+        assertEquals(26, added.length);
+        for (int i = 0; i < added.length; i++) assertEquals(added[i], AnimationCatalog.findById(54 + i).en);
+        String src = ExtraAnimationShader.SOURCE;
+        assertFalse(src.contains("else if"));
+        for (int m = 11; m <= 79; m++) assertTrue("shader mode " + m, src.contains("if (m == " + m + ")"));
+        assertTrue(src.contains("(m >= 62 && m <= 71)"));
+    }
+
+    @Test
+    public void opaqueIconCatalogHasSixteenIconsAndFallback() {
+        assertEquals(16, IconPresetCatalog.all().size());
+        java.util.Set<Integer> ids = new java.util.HashSet<>();
+        for (IconPresetCatalog.Entry e : IconPresetCatalog.all()) assertTrue(ids.add(e.id));
+        for (int id = 0; id < 16; id++) assertTrue(ids.contains(id));
+        for (int bad : new int[]{16, 17, 25, 27, 28, -1, 999, Integer.MAX_VALUE, Integer.MIN_VALUE}) {
+            assertEquals(0, IconPresetCatalog.normalizeId(bad));
+            assertEquals(0, IconPresetCatalog.findById(bad).id);
+        }
+        assertEquals(16, IconPresetCatalog.Renderer.BASE.length);
+        for (int c : IconPresetCatalog.Renderer.BASE) {
+            assertEquals("opaque base", 0xFF, (c >>> 24) & 0xFF);
+        }
+        assertTrue(IconPresetCatalog.DISC_RADIUS >= 0.98f);
+        String icons = readSource("IconPresetCatalog.java");
+        assertTrue(icons.contains("c.drawCircle(0f, 0f, DISC_RADIUS, paint);"));
+    }
+
+    private static String readSource(String name) {
+        java.io.File f = new java.io.File("src/main/java/com/custom/glassfp/" + name);
+        if (!f.exists()) f = new java.io.File("app/src/main/java/com/custom/glassfp/" + name);
+        try {
+            return new String(java.nio.file.Files.readAllBytes(f.toPath()), java.nio.charset.StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            throw new AssertionError(e);
+        }
     }
 }

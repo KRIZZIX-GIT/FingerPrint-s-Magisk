@@ -47,7 +47,6 @@ import java.util.concurrent.TimeUnit;
 
 public class MainActivity extends Activity {
     private static final int REQ_PICK_WALLPAPER = 101;
-    private static final String TG_URL = "https://t.me/petrovskiytechh";
 
     private final ExecutorService bg = Executors.newSingleThreadExecutor();
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -147,6 +146,7 @@ public class MainActivity extends Activity {
         header.addView(titles, new LinearLayout.LayoutParams(0, -2, 1f));
 
         previewControls = new PreviewControls(this, isRu(), root, preview, bgView);
+        previewControls.setScannerGuide(ring);
         TextView eye = HomeUi.squareButton(this, "👁", 19, tr("Полноэкранный предпросмотр", "Fullscreen preview"));
         eye.setOnClickListener(v -> previewControls.enter());
         header.addView(eye);
@@ -671,12 +671,12 @@ public class MainActivity extends Activity {
         holdRepeat(xPlus, d -> { move(d, 0); refresh.run(); });
         holdRepeat(yMinus, d -> { move(0, -d); refresh.run(); });
         holdRepeat(yPlus, d -> { move(0, d); refresh.run(); });
-        center.setOnClickListener(v -> {
-            posX = centerX(WallpaperExtractor.screenSize(this)[0]);
-            updateGeometry();
-            refresh.run();
-            savePrefs();
-        });
+        center.setContentDescription(tr("Отцентровать по сканеру", "Re-center to scanner"));
+        center.setOnClickListener(v -> recenterToScanner());
+
+        TextView recenter = HomeUi.pillButton(this, tr("⌖  Отцентровать по сканеру", "⌖  Re-center to scanner"), false);
+        recenter.setOnClickListener(v -> recenterToScanner());
+        sheet.add(recenter, 10);
 
         sheet.add(footerButtons(sheet), 12);
         sheet.dialog.setOnDismissListener(d -> {
@@ -686,6 +686,39 @@ public class MainActivity extends Activity {
         });
         refresh.run();
         sheet.show(0.0f);
+    }
+
+    private volatile boolean recentering;
+
+    /** Fresh hardware UDFPS detection (framework config, then root dumpsys), falling back to the profile default. */
+    private void recenterToScanner() {
+        if (recentering) return;
+        recentering = true;
+        toast(tr("Определяю положение сканера…", "Detecting scanner position…"));
+        final int[] sz = WallpaperExtractor.screenSize(this);
+        bg.execute(() -> {
+            UdfpsLocator.Location loc;
+            try {
+                loc = UdfpsLocator.locate(getApplicationContext(), sz[0], sz[1]);
+            } catch (Throwable t) {
+                loc = UdfpsLocator.defaultLocation(sz[0], sz[1]);
+            }
+            final UdfpsLocator.Location found = loc;
+            runOnUiThread(() -> {
+                recentering = false;
+                if (isFinishing() || isDestroyed()) return;
+                posX = clamp(found.x, 0, sz[0]);
+                posY = clamp(found.y, 0, sz[1]);
+                updateGeometry();
+                if (positionRefresh != null) positionRefresh.run();
+                savePrefs();
+                sendCommand(TouchDetectorOverlayService.ACTION_RELOAD_MONITOR);
+                String src = found.detected()
+                    ? tr("по сканеру", "scanner")
+                    : tr("по умолчанию", "default");
+                toast(tr("Отцентровано", "Re-centered") + ": X=" + posX + ", Y=" + posY + " (" + src + ")");
+            });
+        });
     }
 
     private TextView sectionLabelTop(String s) {
@@ -831,7 +864,8 @@ public class MainActivity extends Activity {
         trigRow.addView(hybrid, new LinearLayout.LayoutParams(0, dp(46), 1f));
         sheet.add(trigRow);
 
-        sheet.add(sheetAction(tr("🖼  Обои", "🖼  Wallpaper"), this::showWallpaperMenu, sheet), 10);
+        sheet.add(sheetAction(tr("⌖  Отцентровать по сканеру", "⌖  Re-center to scanner"), this::recenterToScanner, sheet), 10);
+        sheet.add(sheetAction(tr("🖼  Обои", "🖼  Wallpaper"), this::showWallpaperMenu, sheet), 8);
         sheet.add(sheetAction(tr("📖  Инструкция", "📖  Guide"), this::showInstructionDialog, sheet), 8);
         TextView done = HomeUi.pillButton(this, tr("Готово", "Done"), false);
         done.setOnClickListener(v -> sheet.dialog.dismiss());
@@ -1119,15 +1153,7 @@ public class MainActivity extends Activity {
         TextView about = text(tr("О приложении", "About"), 11, colSub, false);
         about.setGravity(Gravity.CENTER);
         box.addView(about);
-        TextView tg = text(tr("Автор и отзывы: @petrovskiytechh", "Author & feedback: @petrovskiytechh"), 13, colPrimary, true);
-        tg.setGravity(Gravity.CENTER);
-        tg.setPadding(0, dp(4), 0, dp(4));
-        tg.setOnClickListener(v -> {
-            try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(TG_URL))); }
-            catch (Throwable t) { toast("Telegram: @petrovskiytechh"); }
-        });
-        box.addView(tg);
-        TextView fixed = text("fixed by KRIZZIX & GROK • Magisk Edition", 11, colSub, false);
+        TextView fixed = text("by KRIZZIX & GROK • Magisk Edition", 11, colSub, false);
         fixed.setGravity(Gravity.CENTER);
         box.addView(fixed);
         String ver = "";

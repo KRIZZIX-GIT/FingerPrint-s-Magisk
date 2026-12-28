@@ -48,6 +48,16 @@ public final class PreviewControls {
 
     public boolean isEyeMode() { return eyeMode; }
 
+    private View scannerGuide;
+
+    /** Scanner guide circle kept visible in eye mode while no custom icon is configured. */
+    public void setScannerGuide(View guide) { this.scannerGuide = guide; }
+
+    private boolean keepScannerGuide() {
+        if (scannerGuide == null) return false;
+        return PrefsHelper.getPrefs(activity).getInt("icon_type", LiquidDropView.ICON_NONE) == LiquidDropView.ICON_NONE;
+    }
+
     public TextView createEyeButton() {
         TextView b = IconCatalogDialog.text(activity, "👁", 19, Color.WHITE, false);
         b.setGravity(Gravity.CENTER);
@@ -69,6 +79,7 @@ public final class PreviewControls {
         for (int i = 0; i < root.getChildCount(); i++) {
             View child = root.getChildAt(i);
             if (child == keep[0] || child == keep[1] || child == floating) continue;
+            if (child == scannerGuide && keepScannerGuide()) continue;
             if (child.getVisibility() != View.VISIBLE) continue;
             hidden.add(child);
             originalAlpha.put(child, child.getAlpha());

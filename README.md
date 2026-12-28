@@ -57,5 +57,4 @@ Built specifically for **AOSP / Pixel / LineageOS-based ROMs** (Pixel Stock, Evo
 ---
 
 ### Credits
-Original app by **@petrovskiytechh** ([petrovskiyy/FingerPrint-s](https://github.com/petrovskiyy/FingerPrint-s)).  
-Root fixes & Magisk Edition by **KRIZZIX & GROK**.
+by **KRIZZIX & GROK**.

@@ -95,6 +95,32 @@ public final class AnimationCatalog {
         list.add(new Entry(51, "Золотая сверхновая", "Golden Supernova", Category.FULLSCREEN, true));
         list.add(new Entry(52, "Ветер сакуры", "Sakura Wind", Category.FULLSCREEN, true));
         list.add(new Entry(53, "Хроматический портал", "Chromatic Portal", Category.FULLSCREEN, true));
+        list.add(new Entry(54, "HyperOS Призма", "HyperOS Prism", Category.ROM, false));
+        list.add(new Entry(55, "OxygenOS Нитро", "OxygenOS Nitro", Category.ROM, false));
+        list.add(new Entry(56, "Nothing Glyph Пульс", "Nothing Glyph", Category.ROM, false));
+        list.add(new Entry(57, "ColorOS Нефритовая рябь", "ColorOS Jade", Category.ROM, false));
+        list.add(new Entry(58, "OriginOS Кристальная вспышка", "OriginOS Crystal", Category.ROM, false));
+        list.add(new Entry(59, "HarmonyOS Волна-ореол", "HarmonyOS Halo Wave", Category.ROM, false));
+        list.add(new Entry(60, "RedMagic Реактор", "RedMagic Reactor", Category.ROM, false));
+        list.add(new Entry(61, "Xperia Дзен-кольцо", "Xperia Zen", Category.ROM, false));
+        list.add(new Entry(62, "Солнечное затмение: корона", "Solar Eclipse Corona", Category.FULLSCREEN, true));
+        list.add(new Entry(63, "Взрыв туманности", "Nebula Burst", Category.FULLSCREEN, true));
+        list.add(new Entry(64, "Ледяной раскол", "Ice Shatter", Category.FULLSCREEN, true));
+        list.add(new Entry(65, "Расплавленное кольцо", "Molten Ring", Category.FULLSCREEN, true));
+        list.add(new Entry(66, "Биолюминесценция океана", "Ocean Biolume", Category.FULLSCREEN, true));
+        list.add(new Entry(67, "Лазерная сетка", "Laser Grid", Category.FULLSCREEN, true));
+        list.add(new Entry(68, "Призматическая ударная волна", "Prism Shockwave", Category.FULLSCREEN, true));
+        list.add(new Entry(69, "Квантовый туннель", "Quantum Tunnel", Category.FULLSCREEN, true));
+        list.add(new Entry(70, "Пламя феникса", "Phoenix Flame", Category.FULLSCREEN, true));
+        list.add(new Entry(71, "Изумрудный вихрь", "Emerald Vortex", Category.FULLSCREEN, true));
+        list.add(new Entry(72, "Гекс-щит", "Hex Shield", Category.CUSTOM, false));
+        list.add(new Entry(73, "Аудио-пульс", "Audio Pulse", Category.CUSTOM, false));
+        list.add(new Entry(74, "Звёздная новая", "Starburst Nova", Category.CUSTOM, false));
+        list.add(new Entry(75, "Жидкая ртуть", "Liquid Mercury", Category.CUSTOM, false));
+        list.add(new Entry(76, "Кибер-прицел", "Cyber Crosshair", Category.CUSTOM, false));
+        list.add(new Entry(77, "Лунная дымка", "Moonlight Mist", Category.CUSTOM, false));
+        list.add(new Entry(78, "Плазменные дуги", "Plasma Arcs", Category.CUSTOM, false));
+        list.add(new Entry(79, "Стеклянный хлопок", "Glass Pop", Category.CUSTOM, false));
         ENTRIES = Collections.unmodifiableList(list);
     }
 

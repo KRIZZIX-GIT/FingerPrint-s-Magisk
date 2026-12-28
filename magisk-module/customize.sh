@@ -1,6 +1,6 @@
 #!/system/bin/sh
 ui_print "****************************************"
-ui_print " FingerPrint-s (Magisk Edition) v2.4"
+ui_print " FingerPrint-s (Magisk Edition) v2.5"
 ui_print "****************************************"
 
 if [ -z "$API" ]; then
