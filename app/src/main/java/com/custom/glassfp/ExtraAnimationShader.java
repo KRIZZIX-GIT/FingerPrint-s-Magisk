@@ -8,12 +8,11 @@ package com.custom.glassfp;
 final class ExtraAnimationShader {
     private ExtraAnimationShader() {}
 
-
-    private static String join(String a, String b) {
-        return new StringBuilder(a.length() + b.length()).append(a).append(b).toString();
+    private static String join(String a, String b, String c) {
+        return new StringBuilder(a.length() + b.length() + c.length()).append(a).append(b).append(c).toString();
     }
 
-    private static final String PART_A =
+    private static final String PART_1 =
         "uniform shader uBg;\n" +
         "uniform float uHasBg;\n" +
         "uniform float2 uResolution;\n" +
@@ -69,7 +68,7 @@ final class ExtraAnimationShader {
         " float t = uProgress;\n" +
         " if (t <= 0.001 || t >= 0.999) return half4(0.0);\n" +
         " int m = int(uMode + 0.5);\n" +
-        " bool full = (m >= 11 && m <= 16) || (m >= 42 && m <= 44) || (m >= 50 && m <= 53) || (m >= 62 && m <= 71);\n" +
+        " bool full = (m >= 11 && m <= 16) || (m >= 42 && m <= 44) || (m >= 50 && m <= 53) || (m >= 62 && m <= 71) || (m >= 90 && m <= 93) || m == 95 || m == 96 || m == 98;\n" +
         " float R = full ? max(uScreenMaxRadius, 1.0) : max(uLocalMaxRadius, 1.0);\n" +
         " float2 v = (fragCoord - uCenter) / R;\n" +
         " float r = length(v);\n" +
@@ -591,7 +590,9 @@ final class ExtraAnimationShader {
         " o = over(o, float3(1.0, 0.05, 0.72), a1 * reveal * 0.72);\n" +
         " o = over(o, float3(0.0, 0.90, 1.0), a2 * reveal * 0.72);\n" +
         " o = over(o, mix(float3(1.0, 0.2, 0.8), float3(0.1, 0.9, 1.0), n), ring(r, front, 0.035) * 0.65);\n" +
-        " }\n" +
+        " }\n";
+
+    private static final String PART_2 =
         " if (m == 44) {\n" +
         " float front = 0.04 + 1.15 * e;\n" +
         " float cell = max(10.0, min(uResolution.x, uResolution.y) / 32.0);\n" +
@@ -661,9 +662,7 @@ final class ExtraAnimationShader {
         " o = over(o, mix(c, float3(1.0), 0.35), band * 0.85 * shimmer * reveal);\n" +
         " }\n" +
         " o = over(o, float3(0.75, 1.0, 0.9), exp(-r * 9.0) * (1.0 - t) * 0.8);\n" +
-        " }\n";
-
-    private static final String PART_B =
+        " }\n" +
         " if (m == 47) {\n" +
         " float front = 0.05 + 0.95 * e;\n" +
         " float sweep = fract(t * 1.6) * 6.2831853 - 3.14159265;\n" +
@@ -1124,7 +1123,9 @@ final class ExtraAnimationShader {
         " o = over(o, float3(0.75, 1.0, 0.85), arms2 * inside * 0.7);\n" +
         " o = over(o, float3(0.4, 1.0, 0.7), ring(r, spread * 0.9, 0.03) * 0.6);\n" +
         " o = over(o, float3(0.9, 1.0, 0.95), exp(-r * r / 0.006) * 0.9);\n" +
-        " }\n" +
+        " }\n";
+
+    private static final String PART_3 =
         " if (m == 72) {\n" +
         " float s = 0.13;\n" +
         " float2 p = v / s;\n" +
@@ -1254,11 +1255,431 @@ final class ExtraAnimationShader {
         " o = over(o, float3(1.0), ring(r, rad - 0.045, 0.003 + aa) * 0.55);\n" +
         " o = over(o, float3(1.0), ring(r, rad - 0.02, 0.012) * pow(max(0.0, -dir.y), 3.0) * 0.5);\n" +
         " }\n" +
+        " if (m == 80) {\n" +
+        " float pulse = 0.5 + 0.5 * sin(t * 9.0);\n" +
+        " float rad = 0.20 + 0.62 * e;\n" +
+        " float halo = ring(r, rad, 0.10 + 0.05 * (1.0 - t));\n" +
+        " float halo2 = ring(r, rad * 0.72, 0.05);\n" +
+        " float silk = 0.5 + 0.5 * sin(ang * 3.0 + t * 4.0);\n" +
+        " float3 indigo = float3(0.30, 0.28, 0.95);\n" +
+        " float3 cyan = float3(0.25, 0.90, 1.0);\n" +
+        " float3 c = mix(indigo, cyan, silk);\n" +
+        " float inner = (1.0 - smoothstep(rad - 0.25, rad, r)) * 0.22;\n" +
+        " o = over(o, c, inner);\n" +
+        " o = over(o, c, halo * 0.55);\n" +
+        " o = over(o, mix(c, float3(1.0), 0.55), ring(r, rad, 0.025 + aa) * 0.95);\n" +
+        " o = over(o, cyan, halo2 * 0.55);\n" +
+        " o = over(o, float3(0.8, 0.85, 1.0), exp(-r * r / 0.02) * (0.5 + 0.3 * pulse) * (1.0 - t));\n" +
+        " }\n" +
+        " if (m == 81) {\n" +
+        " float front = 0.05 + 1.0 * e;\n" +
+        " float wave = ring(r, front, 0.08);\n" +
+        " float wave2 = ring(r, front * 0.62, 0.04) * 0.6;\n" +
+        " float inside = 1.0 - smoothstep(front - 0.1, front + 0.05, r);\n" +
+        " float stars = 0.0;\n" +
+        " float2 cell = floor(v * 14.0);\n" +
+        " float h = hash21(cell + 81.0);\n" +
+        " float2 fp = fract(v * 14.0) - 0.5;\n" +
+        " float sd = length(fp - (float2(hash21(cell + 3.1), hash21(cell + 7.7)) - 0.5) * 0.6);\n" +
+        " float tw = 0.5 + 0.5 * sin(t * 20.0 + h * 30.0);\n" +
+        " stars = step(0.86, h) * exp(-sd * sd / 0.004) * tw;\n" +
+        " float neb = fbm(v * 3.0 + float2(t, -t * 0.5));\n" +
+        " o = over(o, float3(0.05, 0.02, 0.18), inside * 0.45);\n" +
+        " o = over(o, mix(float3(0.35, 0.15, 0.75), float3(0.15, 0.35, 0.95), neb), inside * neb * 0.55);\n" +
+        " o = over(o, float3(1.0, 0.97, 0.85), stars * inside);\n" +
+        " o = over(o, float3(0.75, 0.70, 1.0), wave * 0.9);\n" +
+        " o = over(o, float3(0.55, 0.80, 1.0), wave2);\n" +
+        " o = over(o, float3(1.0), exp(-r * r / 0.01) * (1.0 - t) * 0.8);\n" +
+        " }\n" +
+        " if (m == 82) {\n" +
+        " float front = 0.08 + 0.95 * e;\n" +
+        " float w1 = ring(r, front, 0.13);\n" +
+        " float w2 = ring(r, front - 0.22, 0.10) * 0.7;\n" +
+        " float w3 = ring(r, front - 0.40, 0.08) * 0.45;\n" +
+        " float ang2 = 0.5 + 0.5 * sin(ang * 2.0 + 1.2);\n" +
+        " float3 blue = float3(0.15, 0.45, 1.0);\n" +
+        " float3 magenta = float3(0.95, 0.20, 0.75);\n" +
+        " float3 c = mix(blue, magenta, ang2 * 0.8 + 0.1 * sin(t * 5.0));\n" +
+        " float2 shift = dir * R * 0.02 * w1;\n" +
+        " o = over(o, bg(fragCoord + shift), w1 * 0.35);\n" +
+        " o = over(o, c, w1 * 0.75 + w2 * 0.55 + w3 * 0.4);\n" +
+        " o = over(o, mix(c, float3(1.0), 0.6), ring(r, front, 0.02) * 0.7);\n" +
+        " o = over(o, float3(0.8, 0.7, 1.0), exp(-r * r / 0.03) * (1.0 - smoothstep(0.2, 0.8, t)) * 0.5);\n" +
+        " }\n" +
+        " if (m == 83) {\n" +
+        " float spacing = max(14.0, min(uResolution.x, uResolution.y) / 22.0);\n" +
+        " float2 cell = floor((fragCoord - uCenter) / spacing + 0.5);\n" +
+        " float2 cp = uCenter + cell * spacing;\n" +
+        " float cr = length(cp - uCenter) / R;\n" +
+        " float front = e * 1.05;\n" +
+        " float pulse = ring(cr, front, 0.10);\n" +
+        " float trail = cr < front ? exp(-(front - cr) * 6.0) * 0.45 : 0.0;\n" +
+        " float intensity = clamp(pulse + trail, 0.0, 1.0);\n" +
+        " float d = length(fragCoord - cp);\n" +
+        " float dotR = spacing * (0.08 + 0.30 * intensity);\n" +
+        " float dotMask = 1.0 - smoothstep(dotR - 1.0, dotR + 1.0, d);\n" +
+        " bool center = abs(cell.x) + abs(cell.y) < 0.5;\n" +
+        " float3 c = center ? float3(1.0, 0.10, 0.10) : float3(0.95, 0.95, 0.93);\n" +
+        " float glyph = center ? 1.0 : 0.0;\n" +
+        " o = over(o, c, dotMask * intensity);\n" +
+        " o = over(o, float3(1.0, 0.2, 0.2), glyph * exp(-d * d / (spacing * spacing * 0.5)) * 0.5 * (1.0 - t));\n" +
+        " float sweep = pow(0.5 + 0.5 * cos(ang - t * 6.2831853), 12.0);\n" +
+        " o = over(o, float3(1.0), dotMask * sweep * (1.0 - smoothstep(front, front + 0.3, cr)) * step(cr, front) * 0.5);\n" +
+        " }\n" +
+        " if (m == 84) {\n" +
+        " float breathe = 0.5 + 0.5 * sin(t * 7.0);\n" +
+        " float rad = 0.25 + 0.55 * e;\n" +
+        " float blob = fbm(float2(ang * 1.2, r * 2.0 - t * 1.5) + float2(cos(ang), sin(ang)) * 0.8);\n" +
+        " float edge = rad + (blob - 0.5) * 0.22;\n" +
+        " float aura = exp(-pow((r - edge) / 0.16, 2.0));\n" +
+        " float fill = (1.0 - smoothstep(edge - 0.2, edge + 0.05, r)) * 0.35;\n" +
+        " float hue = ang / 6.2831853 + t * 0.3 + blob * 0.2;\n" +
+        " float3 pastel = mix(spectrum(hue), float3(1.0, 0.92, 0.85), 0.55);\n" +
+        " o = over(o, pastel, fill);\n" +
+        " o = over(o, pastel, aura * 0.85);\n" +
+        " o = over(o, mix(pastel, float3(1.0), 0.5), ring(r, edge, 0.02) * 0.6);\n" +
+        " o = over(o, float3(1.0, 0.95, 0.9), exp(-r * r / 0.025) * (0.4 + 0.3 * breathe) * (1.0 - t));\n" +
+        " }\n" +
+        " if (m == 85) {\n" +
+        " float front = 0.10 + 0.85 * e;\n" +
+        " float sharp1 = ring(r, front, 0.010 + aa);\n" +
+        " float sharp2 = ring(r, front - 0.07, 0.008 + aa);\n" +
+        " float glassBand = ring(r, front - 0.035, 0.05);\n" +
+        " float echo = ring(r, front - 0.25, 0.006 + aa) * (1.0 - t) * 0.6;\n" +
+        " float2 shift = dir * R * 0.03 * glassBand;\n" +
+        " float3 refr = bg(fragCoord + shift);\n" +
+        " float seg = 0.75 + 0.25 * step(0.5, fract(ang / 6.2831853 * 24.0 + t));\n" +
+        " o = over(o, refr * 1.15, glassBand * 0.55);\n" +
+        " o = over(o, float3(0.85, 0.93, 1.0), sharp1 * seg);\n" +
+        " o = over(o, float3(0.55, 0.80, 1.0), sharp2 * 0.9);\n" +
+        " o = over(o, float3(1.0), echo);\n" +
+        " o = over(o, float3(0.7, 0.85, 1.0), exp(-r * r / 0.006) * (1.0 - t) * 0.7);\n" +
+        " }\n" +
+        " if (m == 86) {\n" +
+        " float flare = sin(3.14159265 * clamp(t * 1.1, 0.0, 1.0));\n" +
+        " float streakLen = 0.25 + 0.85 * e;\n" +
+        " float horiz = exp(-abs(v.y) / 0.018) * exp(-abs(v.x) / streakLen);\n" +
+        " float vert = exp(-abs(v.x) / 0.012) * exp(-abs(v.y) / (streakLen * 0.35)) * 0.6;\n" +
+        " float diag = exp(-abs(rot2y(v, 0.6)) / 0.010) * exp(-abs(rot2x(v, 0.6)) / (streakLen * 0.5)) * 0.35;\n" +
+        " float core = exp(-r * r / 0.012);\n" +
+        " float ghost1 = exp(-dot(v - float2(0.35 * e, 0.0), v - float2(0.35 * e, 0.0)) / 0.006);\n" +
+        " float ghost2 = exp(-dot(v + float2(0.50 * e, 0.0), v + float2(0.50 * e, 0.0)) / 0.010);\n" +
+        " float ghostRing = ring(length(v - float2(-0.3 * e, 0.02)), 0.10, 0.02);\n" +
+        " float3 amber = float3(1.0, 0.62, 0.18);\n" +
+        " float3 gold = float3(1.0, 0.85, 0.45);\n" +
+        " o = over(o, amber, (horiz + vert + diag) * flare);\n" +
+        " o = over(o, gold, horiz * 0.5 * flare);\n" +
+        " o = over(o, float3(1.0, 0.97, 0.85), core * flare);\n" +
+        " o = over(o, float3(0.3, 0.9, 0.8), ghost1 * flare * 0.7);\n" +
+        " o = over(o, float3(0.9, 0.4, 0.6), ghost2 * flare * 0.6);\n" +
+        " o = over(o, amber, ghostRing * flare * 0.6);\n" +
+        " float haloR = ring(r, 0.25 + 0.6 * e, 0.05);\n" +
+        " o = over(o, gold, haloR * 0.35 * flare);\n" +
+        " }\n" +
+        " if (m == 87) {\n" +
+        " float front = 0.08 + 0.9 * e;\n" +
+        " float frost = fbm(v * 6.0 + 2.0);\n" +
+        " float crystal = pow(abs(cos(ang * 3.0)), 30.0) + pow(abs(cos(ang * 3.0 + 1.0472)), 30.0);\n" +
+        " float w = ring(r, front, 0.06);\n" +
+        " float w2 = ring(r, front * 0.7, 0.03);\n" +
+        " float inside = 1.0 - smoothstep(front - 0.3, front, r);\n" +
+        " float3 ice = float3(0.62, 0.88, 1.0);\n" +
+        " float3 silver = float3(0.88, 0.92, 0.97);\n" +
+        " o = over(o, ice, inside * (0.12 + 0.18 * frost));\n" +
+        " o = over(o, silver, w * 0.9);\n" +
+        " o = over(o, ice, ring(r, front + 0.04, 0.02) * 0.7);\n" +
+        " o = over(o, float3(1.0), w2 * 0.7);\n" +
+        " o = over(o, float3(0.9, 0.98, 1.0), crystal * inside * smoothstep(0.1, 0.5, r) * 0.55);\n" +
+        " o = over(o, float3(1.0), exp(-r * r / 0.008) * (1.0 - t) * 0.8);\n" +
+        " }\n" +
+        " if (m == 88) {\n" +
+        " float front = 0.05 + 1.0 * e;\n" +
+        " float surge = pow(0.5 + 0.5 * cos(ang * 2.0 - t * 3.0), 6.0);\n" +
+        " float bolt = 0.0;\n" +
+        " for (int i = 0; i < 6; i++) {\n" +
+        " float fi = float(i);\n" +
+        " float a = fi * 1.0472 + 0.3;\n" +
+        " float2 d2 = float2(cos(a), sin(a));\n" +
+        " float along = dot(v, d2);\n" +
+        " float side = rot2y(v, -a);\n" +
+        " float jag = (noise(float2(along * 12.0, fi * 5.3 + floor(t * 24.0))) - 0.5) * 0.10;\n" +
+        " float len = front * (0.75 + 0.25 * hash21(float2(fi, 88.0)));\n" +
+        " float vis = step(0.05, along) * (1.0 - smoothstep(len * 0.85, len, along));\n" +
+        " bolt += (1.0 - smoothstep(0.004, 0.016, abs(side - jag))) * vis;\n" +
+        " }\n" +
+        " float3 orange = float3(1.0, 0.45, 0.05);\n" +
+        " float3 blue = float3(0.10, 0.45, 1.0);\n" +
+        " float side2 = 0.5 + 0.5 * cos(ang);\n" +
+        " o = over(o, mix(orange, blue, side2), ring(r, front, 0.05) * (0.5 + 0.5 * surge));\n" +
+        " o = over(o, orange, bolt * 0.5);\n" +
+        " o = over(o, float3(1.0, 0.95, 0.8), bolt * 0.9);\n" +
+        " float stripes = step(0.5, fract(v.x * 6.0 + v.y * 2.0)) * ring(r, front - 0.12, 0.05);\n" +
+        " o = over(o, blue, stripes * 0.45);\n" +
+        " o = over(o, float3(1.0), exp(-r * r / 0.01) * (1.0 - t));\n" +
+        " }\n" +
+        " if (m == 89) {\n" +
+        " float front = 0.05 + 1.0 * e;\n" +
+        " float shock = ring(r, front, 0.07 + 0.05 * (1.0 - t));\n" +
+        " float shock2 = ring(r, front - 0.18, 0.035) * 0.7;\n" +
+        " float kinetic = pow(0.5 + 0.5 * sin(ang * 8.0 - r * 10.0 + t * 8.0), 10.0);\n" +
+        " float speed = 0.0;\n" +
+        " for (int i = 0; i < 16; i++) {\n" +
+        " float fi = float(i);\n" +
+        " float h = hash21(float2(fi, 89.0));\n" +
+        " float a = fi * 0.3927 + h * 0.2;\n" +
+        " float2 d2 = float2(cos(a), sin(a));\n" +
+        " float along = dot(v, d2);\n" +
+        " float side = rot2y(v, -a);\n" +
+        " float head = front * (0.8 + 0.2 * h);\n" +
+        " float streak = smoothstep(head - 0.35, head, along) * (1.0 - smoothstep(head, head + 0.01, along));\n" +
+        " speed += streak * (1.0 - smoothstep(0.003, 0.012, abs(side)));\n" +
+        " }\n" +
+        " float3 yellow = float3(1.0, 0.88, 0.05);\n" +
+        " float3 amber = float3(1.0, 0.60, 0.05);\n" +
+        " o = over(o, mix(yellow, amber, 0.5 + 0.5 * sin(ang * 3.0)), shock * 0.95);\n" +
+        " o = over(o, amber, shock2);\n" +
+        " o = over(o, yellow, kinetic * smoothstep(front - 0.3, front, r) * step(r, front) * 0.5);\n" +
+        " o = over(o, float3(1.0, 0.98, 0.7), speed * 0.9);\n" +
+        " o = over(o, float3(1.0), exp(-r * r / 0.012) * (1.0 - t));\n" +
+        " }\n" +
+        " if (m == 90) {\n" +
+        " float moonR = 0.18 + 0.55 * e;\n" +
+        " float moon = ring(r, moonR, 0.018 + aa);\n" +
+        " float moonGlow = ring(r, moonR, 0.09);\n" +
+        " float disc = (1.0 - smoothstep(moonR - 0.02, moonR, r)) * 0.10;\n" +
+        " float2 sky = fragCoord / max(uResolution, float2(1.0));\n" +
+        " o = over(o, float3(0.03, 0.02, 0.10), (1.0 - smoothstep(0.4, 1.3, r)) * 0.35);\n" +
+        " o = over(o, float3(0.85, 0.88, 1.0), disc);\n" +
+        " o = over(o, float3(0.80, 0.85, 1.0), moonGlow * 0.6);\n" +
+        " o = over(o, float3(1.0), moon * 0.95);\n" +
+        " for (int i = 0; i < 46; i++) {\n" +
+        " float fi = float(i);\n" +
+        " float h = hash21(float2(fi, 90.1));\n" +
+        " float h2 = hash21(float2(fi, 90.7));\n" +
+        " float a = fi * 2.39996 + t * (1.5 + h) * (h2 > 0.5 ? 1.0 : -1.0);\n" +
+        " float d = (0.12 + 1.1 * h) * e + 0.05;\n" +
+        " float2 p = float2(cos(a), sin(a)) * d + float2(0.05 * sin(t * 8.0 + fi), 0.25 * t * h2);\n" +
+        " float rot = t * 10.0 + fi;\n" +
+        " float2 q = float2(rot2x(v - p, rot), rot2y(v - p, rot));\n" +
+        " float petal = exp(-q.x * q.x / 0.0009 - q.y * q.y / 0.00025);\n" +
+        " float3 pc = mix(float3(1.0, 0.62, 0.78), float3(1.0, 0.85, 0.92), h);\n" +
+        " o = over(o, pc, petal * (0.9 - 0.3 * t));\n" +
+        " }\n" +
+        " float stars = step(0.985, hash21(floor(sky * 90.0))) * (0.5 + 0.5 * sin(t * 15.0 + sky.x * 40.0));\n" +
+        " o = over(o, float3(1.0), stars * 0.6);\n" +
+        " }\n" +
+        " if (m == 91) {\n" +
+        " float burst = sin(3.14159265 * clamp(t * 1.05, 0.0, 1.0));\n" +
+        " float band = floor(fragCoord.y / max(uResolution.y / 40.0, 1.0));\n" +
+        " float tick = floor(t * 18.0);\n" +
+        " float h = hash21(float2(band, tick));\n" +
+        " float tear = step(0.55, h) * (h - 0.55) * 0.25;\n" +
+        " float reach = 0.1 + 1.3 * e;\n" +
+        " float mask = 1.0 - smoothstep(reach - 0.2, reach, r);\n" +
+        " float off = tear * R * mask;\n" +
+        " float3 c = float3(bg(fragCoord + float2(off, 0.0)).r, bg(fragCoord).g, bg(fragCoord - float2(off, 0.0)).b);\n" +
+        " o = over(o, c, mask * burst * (0.35 + 0.5 * step(0.55, h)));\n" +
+        " float slice = step(0.8, h) * mask;\n" +
+        " o = over(o, float3(0.1, 1.0, 0.95), slice * step(0.5, fract(fragCoord.x / 40.0 + tick)) * 0.35);\n" +
+        " o = over(o, float3(1.0, 0.1, 0.5), slice * step(fract(fragCoord.x / 40.0 + tick), 0.5) * 0.25);\n" +
+        " float scan = 0.5 + 0.5 * sin(fragCoord.y * 1.4);\n" +
+        " o = over(o, float3(0.0), scan * mask * 0.18);\n" +
+        " float block = step(0.93, hash21(floor(v * 12.0) + tick));\n" +
+        " o = over(o, spectrum(h), block * mask * 0.7);\n" +
+        " o = over(o, float3(1.0), ring(r, reach, 0.012) * burst * 0.6);\n" +
+        " }\n" +
+        " if (m == 92) {\n" +
+        " float2 uv = (fragCoord - uCenter) / max(uResolution.y, 1.0);\n" +
+        " float reveal = smoothstep(0.0, 0.6, t);\n" +
+        " float fade = 1.0 - smoothstep(0.65, 1.0, t);\n" +
+        " for (int i = 0; i < 4; i++) {\n" +
+        " float fi = float(i);\n" +
+        " float cx = (fi - 1.5) * 0.28 + 0.06 * sin(t * 3.0 + fi);\n" +
+        " float sway = 0.08 * sin(uv.y * 5.0 + t * 4.0 + fi * 1.7) + 0.04 * sin(uv.y * 11.0 - t * 3.0 + fi);\n" +
+        " float dx = uv.x - cx - sway;\n" +
+        " float width = 0.05 + 0.03 * fi;\n" +
+        " float curtain = exp(-dx * dx / (width * width));\n" +
+        " float rays = 0.6 + 0.4 * sin(dx * 160.0 + fi * 3.0 + t * 2.0);\n" +
+        " float vert = smoothstep(-0.9, -0.2, uv.y) * (1.0 - smoothstep(0.3, 1.0, uv.y));\n" +
+        " float shimmer = 0.7 + 0.3 * fbm(float2(uv.x * 6.0, uv.y * 3.0 - t * 2.0) + fi);\n" +
+        " float3 c = mix(float3(0.10, 1.0, 0.55), float3(0.60, 0.25, 1.0), smoothstep(-0.5, 0.6, uv.y + 0.2 * fi));\n" +
+        " o = over(o, c, curtain * rays * vert * shimmer * reveal * 0.8);\n" +
+        " o = over(o, float3(0.8, 1.0, 0.9), curtain * pow(rays, 4.0) * vert * reveal * 0.35);\n" +
+        " }\n" +
+        " o *= fade;\n" +
+        " }\n" +
+        " if (m == 93) {\n" +
+        " float horizon = 0.10 + 0.12 * e;\n" +
+        " float pull = sin(3.14159265 * t);\n" +
+        " float lensR = horizon * 1.6;\n" +
+        " float2 lp = fragCoord - dir * R * (lensR * lensR / max(r * r, 0.0004)) * 0.05 * pull * step(horizon, r);\n" +
+        " o = over(o, bg(lp) * 0.8, pull * 0.35 * (1.0 - smoothstep(0.5, 1.2, r)) * step(horizon, r));\n" +
+        " float disk = 1.0 - smoothstep(horizon, horizon + 0.01, r);\n" +
+        " o = over(o, float3(0.0), disk);\n" +
+        " float photon = ring(r, horizon * 1.08, 0.008 + aa);\n" +
+        " float swirl = ang + 2.5 / max(r, 0.05) - t * 6.0;\n" +
+        " float arms = pow(0.5 + 0.5 * sin(swirl * 2.0), 3.0);\n" +
+        " float band = exp(-pow((r - horizon * 2.2) / (horizon * 1.1), 2.0));\n" +
+        " float doppler = 0.6 + 0.4 * cos(ang);\n" +
+        " float3 gold = mix(float3(1.0, 0.55, 0.10), float3(1.0, 0.92, 0.60), arms);\n" +
+        " o = over(o, gold, band * (0.35 + 0.65 * arms) * doppler * step(horizon, r) * pull);\n" +
+        " o = over(o, float3(1.0, 0.75, 0.35), band * 0.25 * step(horizon, r) * pull);\n" +
+        " o = over(o, float3(1.0, 0.95, 0.8), photon * pull);\n" +
+        " float outer = ring(r, horizon * 4.0 + 0.6 * e, 0.03) * 0.4;\n" +
+        " o = over(o, float3(1.0, 0.7, 0.3), outer * pull);\n" +
+        " }\n" +
+        " if (m == 94) {\n" +
+        " float bloom = smoothstep(0.0, 0.7, e);\n" +
+        " for (int layer = 0; layer < 3; layer++) {\n" +
+        " float fl = float(layer);\n" +
+        " float petals = 6.0 + fl * 2.0;\n" +
+        " float rot = fl * 0.4 + t * (fl - 1.0) * 1.2;\n" +
+        " float a = ang + rot;\n" +
+        " float sector = 6.2831853 / petals;\n" +
+        " float local = abs(fract(a / sector + 0.5) - 0.5) * sector;\n" +
+        " float plen = (0.25 + fl * 0.22) * bloom + 0.08;\n" +
+        " float shape = plen * pow(max(cos(local * petals * 0.5), 0.0), 0.6) * (1.0 - 0.25 * fl * 0.0);\n" +
+        " float petal = (1.0 - smoothstep(shape - 0.02, shape + 0.01, r)) * step(r, plen + 0.02);\n" +
+        " float edge = ring(r, shape, 0.010 + aa) * step(local, sector * 0.5);\n" +
+        " float3 c = mix(float3(0.15, 0.95, 1.0), float3(0.65, 0.30, 1.0), fl / 2.0);\n" +
+        " o = over(o, c, petal * 0.28);\n" +
+        " o = over(o, c, edge * 0.95);\n" +
+        " o = over(o, mix(c, float3(1.0), 0.5), ring(r, shape, 0.03) * step(local, sector * 0.5) * 0.25);\n" +
+        " }\n" +
+        " o = over(o, float3(1.0, 0.95, 0.8), exp(-r * r / 0.006) * bloom);\n" +
+        " }\n" +
+        " if (m == 95) {\n" +
+        " float front = 0.05 + 1.35 * e;\n" +
+        " float inside = 1.0 - smoothstep(front - 0.05, front + 0.02, r);\n" +
+        " float scan = step(0.5, fract(fragCoord.y / 4.0));\n" +
+        " float sweepA = t * 9.0;\n" +
+        " float da = mod(ang - sweepA + 3.14159265, 6.2831853) - 3.14159265;\n" +
+        " float beam = exp(-pow(da / 0.35, 2.0)) * step(da, 0.0) * inside;\n" +
+        " float rings = 0.0;\n" +
+        " for (int i = 1; i <= 4; i++) {\n" +
+        " rings += ring(r, front * float(i) / 4.0, 0.006 + aa) * 0.6;\n" +
+        " }\n" +
+        " float spokes = pow(abs(cos(ang * 2.0)), 300.0) + pow(abs(sin(ang * 2.0)), 300.0);\n" +
+        " float3 green = float3(0.25, 1.0, 0.45);\n" +
+        " float3 cyanC = float3(0.20, 0.95, 0.95);\n" +
+        " float3 c = mix(green, cyanC, 0.5 + 0.5 * sin(r * 6.0 - t * 4.0));\n" +
+        " o = over(o, float3(0.0, 0.08, 0.04), inside * 0.45);\n" +
+        " o = over(o, c, inside * (0.08 + 0.10 * scan));\n" +
+        " o = over(o, c, beam * 0.8);\n" +
+        " o = over(o, float3(0.8, 1.0, 0.85), rings * inside);\n" +
+        " o = over(o, c, spokes * inside * 0.5);\n" +
+        " o = over(o, float3(0.7, 1.0, 0.8), ring(r, front, 0.02) * 0.9);\n" +
+        " float2 nuv = fragCoord / max(uResolution, float2(1.0)) * 2.0 - 1.0;\n" +
+        " float curve = 1.0 - 0.15 * dot(nuv, nuv);\n" +
+        " o *= clamp(curve, 0.6, 1.0);\n" +
+        " }\n" +
+        " if (m == 96) {\n" +
+        " float front = 0.05 + 1.4 * e;\n" +
+        " float inside = 1.0 - smoothstep(front - 0.08, front, r);\n" +
+        " float scale = 9.0;\n" +
+        " float2 p = v * scale;\n" +
+        " float2 ip = floor(p);\n" +
+        " float2 fp = fract(p);\n" +
+        " float best = 8.0;\n" +
+        " float second = 8.0;\n" +
+        " float2 bestId = float2(0.0);\n" +
+        " for (int y = -1; y <= 1; y++) {\n" +
+        " for (int x = -1; x <= 1; x++) {\n" +
+        " float2 g = float2(float(x), float(y));\n" +
+        " float2 o2 = float2(hash21(ip + g + 96.0), hash21(ip + g + 17.3));\n" +
+        " float2 dv = g + o2 - fp;\n" +
+        " float dd = dot(dv, dv);\n" +
+        " if (dd < best) { second = best; best = dd; bestId = ip + g; }\n" +
+        " else { if (dd < second) { second = dd; } }\n" +
+        " }\n" +
+        " }\n" +
+        " float edge = 1.0 - smoothstep(0.02, 0.08, sqrt(second) - sqrt(best));\n" +
+        " float h = hash21(bestId + 3.7);\n" +
+        " float3 jewel = spectrum(h);\n" +
+        " jewel = mix(jewel, jewel * jewel, 0.4);\n" +
+        " float shine = 0.7 + 0.3 * sin(t * 10.0 + h * 20.0);\n" +
+        " o = over(o, jewel * 0.85, inside * (1.0 - edge) * 0.85 * shine);\n" +
+        " o = over(o, float3(0.05, 0.03, 0.05), edge * inside * 0.85);\n" +
+        " o = over(o, mix(jewel, float3(1.0), 0.4), ring(r, front, 0.02) * 0.8);\n" +
+        " }\n" +
+        " if (m == 97) {\n" +
+        " float unfold = smoothstep(0.0, 0.8, e);\n" +
+        " float rot = t * 2.5;\n" +
+        " float sides = 3.0 + floor(t * 5.0);\n" +
+        " float a = ang + rot;\n" +
+        " float seg = 6.2831853 / sides;\n" +
+        " float poly = cos(seg * 0.5) / max(cos(mod(a, seg) - seg * 0.5), 0.001);\n" +
+        " float rad = (0.15 + 0.75 * unfold);\n" +
+        " float dpoly = r / max(poly, 0.001);\n" +
+        " float edge = ring(dpoly, rad, 0.012 + aa);\n" +
+        " float edge2 = ring(dpoly, rad * 0.7, 0.008 + aa);\n" +
+        " float inner = ring(r, rad * 0.45, 0.006 + aa);\n" +
+        " float fold = pow(abs(cos(a * sides * 0.5)), 20.0) * step(dpoly, rad);\n" +
+        " float3 c = mix(float3(1.0, 0.20, 0.70), float3(0.20, 0.90, 1.0), 0.5 + 0.5 * sin(a * 2.0 + t * 3.0));\n" +
+        " o = over(o, c, edge * 0.95);\n" +
+        " o = over(o, mix(c, float3(1.0), 0.4), ring(dpoly, rad, 0.05) * 0.35);\n" +
+        " o = over(o, float3(0.9, 0.6, 1.0), edge2 * 0.8);\n" +
+        " o = over(o, float3(1.0), inner * 0.6);\n" +
+        " o = over(o, c, fold * 0.35 * (1.0 - t));\n" +
+        " o = over(o, float3(1.0), exp(-r * r / 0.005) * (1.0 - t));\n" +
+        " }\n" +
+        " if (m == 98) {\n" +
+        " float2 sky = fragCoord / max(uResolution, float2(1.0));\n" +
+        " o = over(o, float3(0.02, 0.03, 0.10), (1.0 - smoothstep(0.5, 1.4, r)) * 0.3);\n" +
+        " float stars = step(0.988, hash21(floor(sky * 110.0)));\n" +
+        " o = over(o, float3(0.9, 0.95, 1.0), stars * 0.5);\n" +
+        " for (int i = 0; i < 28; i++) {\n" +
+        " float fi = float(i);\n" +
+        " float h = hash21(float2(fi, 98.3));\n" +
+        " float h2 = hash21(float2(fi, 98.9));\n" +
+        " float a = fi * 2.39996 + (h - 0.5) * 0.3;\n" +
+        " float2 d2 = float2(cos(a), sin(a));\n" +
+        " float head = (0.1 + 1.3 * e) * (0.6 + 0.4 * h2) + h * 0.1;\n" +
+        " float along = dot(v, d2);\n" +
+        " float side = rot2y(v, -a);\n" +
+        " float len = 0.12 + 0.25 * h;\n" +
+        " float trail = smoothstep(head - len, head, along) * (1.0 - smoothstep(head, head + 0.01, along));\n" +
+        " float line = trail * exp(-side * side / 0.00004);\n" +
+        " float headGlow = exp(-dot(v - d2 * head, v - d2 * head) / 0.0004);\n" +
+        " float3 c = mix(float3(1.0, 0.80, 0.35), float3(0.45, 0.70, 1.0), h2);\n" +
+        " o = over(o, c, line * 0.9);\n" +
+        " o = over(o, float3(1.0), headGlow * 0.9);\n" +
+        " }\n" +
+        " o = over(o, float3(1.0, 0.95, 0.8), exp(-r * r / 0.01) * (1.0 - smoothstep(0.0, 0.4, t)));\n" +
+        " }\n" +
+        " if (m == 99) {\n" +
+        " float pulse = 0.5 + 0.5 * sin(t * 10.0);\n" +
+        " float bellR = 0.16 + 0.10 * pulse + 0.25 * e;\n" +
+        "  float2 bv = float2(v.x, (v.y + 0.05) * 1.25);\n" +
+        " float bellMask = (1.0 - smoothstep(bellR * 0.75, bellR, length(bv))) * step(v.y, 0.08 + 0.1 * e);\n" +
+        " float rim = ring(length(bv), bellR, 0.02) * step(v.y, 0.1);\n" +
+        " float spread = 0.2 + 0.9 * e;\n" +
+        " for (int i = 0; i < 9; i++) {\n" +
+        " float fi = float(i);\n" +
+        " float base = (fi / 8.0 - 0.5) * 1.4;\n" +
+        " float2 start = float2(base * bellR * 0.8, 0.05);\n" +
+        " float yy = v.y - start.y;\n" +
+        " float sway = 0.06 * sin(yy * 12.0 - t * 9.0 + fi * 1.3) * smoothstep(0.0, 0.3, yy);\n" +
+        " float dx = v.x - start.x * (1.0 + yy * 1.2) - sway;\n" +
+        " float vis = step(0.0, yy) * (1.0 - smoothstep(spread * 0.7, spread, yy));\n" +
+        " float tend = exp(-dx * dx / 0.00012) * vis;\n" +
+        " float glow = exp(-dx * dx / 0.0012) * vis;\n" +
+        " float3 c = mix(float3(0.65, 0.25, 1.0), float3(0.20, 0.95, 0.95), fi / 8.0);\n" +
+        " o = over(o, c, glow * 0.35);\n" +
+        " o = over(o, mix(c, float3(1.0), 0.4), tend * 0.85);\n" +
+        " }\n" +
+        " float3 violet = float3(0.60, 0.25, 1.0);\n" +
+        " float3 aqua = float3(0.20, 0.95, 0.95);\n" +
+        " o = over(o, mix(violet, aqua, clamp(0.5 - bv.y, 0.0, 1.0)), bellMask * (0.35 + 0.25 * pulse));\n" +
+        " o = over(o, float3(0.9, 0.8, 1.0), rim * 0.8);\n" +
+        " o = over(o, aqua, ring(r, spread, 0.03) * 0.35);\n" +
+        " o = over(o, float3(1.0), exp(-dot(bv, bv) / 0.004) * (0.4 + 0.4 * pulse));\n" +
+        " }\n" +
         " if (!full) {\n" +
         " o *= 1.0 - smoothstep(0.90, 1.05, r);\n" +
         " }\n" +
         " return half4(o * env);\n" +
         "}\n";
 
-    static final String SOURCE = join(PART_A, PART_B);
+    static final String SOURCE = join(PART_1, PART_2, PART_3);
 }

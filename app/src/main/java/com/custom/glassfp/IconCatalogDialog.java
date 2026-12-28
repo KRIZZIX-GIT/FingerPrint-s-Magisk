@@ -102,8 +102,8 @@ public final class IconCatalogDialog {
         String[] chipNames = {
             (ru ? "Все" : "All") + " (" + IconPresetCatalog.all().size() + ")",
             (ru ? "Прошивки" : "ROM Styles") + " (" + counts[IconPresetCatalog.CAT_ROM] + ")",
-            (ru ? "Кибер / Неон" : "Cyber / Neon") + " (" + counts[IconPresetCatalog.CAT_GAMING] + ")",
-            (ru ? "Минимал" : "Minimal") + " (" + counts[IconPresetCatalog.CAT_ART] + ")"
+            (ru ? "Кибер и игры" : "Cyber & Gaming") + " (" + counts[IconPresetCatalog.CAT_GAMING] + ")",
+            (ru ? "Арт и символы" : "Art & Symbols") + " (" + counts[IconPresetCatalog.CAT_ART] + ")"
         };
         final List<TextView> chipViews = new ArrayList<>();
         final Runnable[] rebuild = new Runnable[1];
@@ -132,8 +132,8 @@ public final class IconCatalogDialog {
             int[] order = {IconPresetCatalog.CAT_ROM, IconPresetCatalog.CAT_GAMING, IconPresetCatalog.CAT_ART};
             String[] sectionNames = {
                 ru ? "Стили прошивок" : "ROM Styles",
-                ru ? "Кибер / Неон" : "Cyber / Neon",
-                ru ? "Минимал" : "Minimal"
+                ru ? "Кибер и игры" : "Cyber & Gaming",
+                ru ? "Арт и символы" : "Art & Symbols"
             };
             for (int g = 0; g < order.length; g++) {
                 if (filter[0] >= 0 && filter[0] != order[g]) continue;

@@ -203,7 +203,7 @@ public class MagiskEditionTest {
 
     @Test
     public void animationCatalogPreservesIdsAndFallbacks() {
-        for (int id = 0; id <= 79; id++) {
+        for (int id = 0; id <= 99; id++) {
             assertTrue(AnimationCatalog.contains(id));
             assertEquals(id, AnimationCatalog.findById(id).id);
             assertEquals(id >= 11, AnimationCatalog.isNewEffect(id));
@@ -219,7 +219,7 @@ public class MagiskEditionTest {
         assertEquals(8, LiquidDropView.MODE_EMOJI);
         assertEquals(9, LiquidDropView.MODE_SPRING);
         assertEquals(10, LiquidDropView.MODE_FROST);
-        for (int invalid : new int[]{-1, 80, Integer.MIN_VALUE, Integer.MAX_VALUE}) {
+        for (int invalid : new int[]{-1, 100, Integer.MIN_VALUE, Integer.MAX_VALUE}) {
             assertFalse(AnimationCatalog.contains(invalid));
             assertEquals(LiquidDropView.MODE_EMOJI, AnimationCatalog.findById(invalid).id);
             assertFalse(AnimationCatalog.isFullscreen(invalid));
@@ -230,22 +230,22 @@ public class MagiskEditionTest {
     @Test
     public void animationCatalogCategoriesAndFullscreenFlags() {
         for (AnimationCatalog.Entry e : AnimationCatalog.all()) {
-            boolean expected = e.id == 1 || (e.id >= 11 && e.id <= 16) || (e.id >= 42 && e.id <= 44) || (e.id >= 50 && e.id <= 53) || (e.id >= 62 && e.id <= 71);
+            boolean expected = e.id == 1 || (e.id >= 11 && e.id <= 16) || (e.id >= 42 && e.id <= 44) || (e.id >= 50 && e.id <= 53) || (e.id >= 62 && e.id <= 71) || (e.id >= 90 && e.id <= 93) || e.id == 95 || e.id == 96 || e.id == 98;
             assertEquals("Fullscreen flag for " + e.id, expected, e.fullscreen);
             assertEquals(expected, AnimationCatalog.isFullscreen(e.id));
             AnimationCatalog.Category category = expected ? AnimationCatalog.Category.FULLSCREEN
-                : ((e.id >= 17 && e.id <= 21) || (e.id >= 31 && e.id <= 41) || (e.id >= 46 && e.id <= 49) || (e.id >= 54 && e.id <= 61)) ? AnimationCatalog.Category.ROM
+                : ((e.id >= 17 && e.id <= 21) || (e.id >= 31 && e.id <= 41) || (e.id >= 46 && e.id <= 49) || (e.id >= 54 && e.id <= 61) || (e.id >= 80 && e.id <= 89)) ? AnimationCatalog.Category.ROM
                 : AnimationCatalog.Category.CUSTOM;
             assertEquals(category, e.category);
         }
-        assertEquals(24, AnimationCatalog.filter(AnimationCatalog.Category.FULLSCREEN).size());
-        assertEquals(28, AnimationCatalog.filter(AnimationCatalog.Category.ROM).size());
-        assertEquals(28, AnimationCatalog.filter(AnimationCatalog.Category.CUSTOM).size());
+        assertEquals(31, AnimationCatalog.filter(AnimationCatalog.Category.FULLSCREEN).size());
+        assertEquals(38, AnimationCatalog.filter(AnimationCatalog.Category.ROM).size());
+        assertEquals(31, AnimationCatalog.filter(AnimationCatalog.Category.CUSTOM).size());
     }
 
     @Test
     public void animationCatalogContainsAll80AndRomFamilies() {
-        assertEquals(80, AnimationCatalog.all().size());
+        assertEquals(100, AnimationCatalog.all().size());
         java.util.Set<Integer> ids = new java.util.HashSet<>();
         for (AnimationCatalog.Entry e : AnimationCatalog.all()) {
             assertTrue(ids.add(e.id));
@@ -352,31 +352,32 @@ public class MagiskEditionTest {
             assertEquals(anims[i], AnimationCatalog.findById(46 + i).en);
             assertTrue(AnimationCatalog.isNewEffect(46 + i));
         }
-        assertEquals(16, IconPresetCatalog.all().size());
-        for (int id = 0; id < 16; id++) assertEquals(id, IconPresetCatalog.findById(id).id);
+        assertEquals(20, IconPresetCatalog.all().size());
+        for (int id = 0; id < 20; id++) assertEquals(id, IconPresetCatalog.findById(id).id);
         String[] icons = {"Pixel Obsidian", "One UI Midnight", "HyperOS Onyx", "OnePlus McLaren", "Nothing Dot Black",
-            "Nothing Dot White", "ColorOS Emerald", "OriginOS Pearl", "HarmonyOS Azure", "Xiaomi Ultra Gold",
-            "ROG Tactical", "RedMagic Core", "Cyber Neon", "Touch ID Crimson", "Sakura Night", "Stealth Carbon"};
+            "Nothing Dot White", "Leica Ultra Gold", "Touch ID Crimson", "Arc Reactor", "Crimson Iris", "Tactical HUD",
+            "Volt Bolt", "Hex Matrix", "Neon Visor", "Midnight Moon", "Diamond Prism", "Sakura Blossom", "Atomic Orbit",
+            "Yin-Yang", "Polaris Star"};
         for (int i = 0; i < icons.length; i++) assertEquals(icons[i], IconPresetCatalog.findById(i).en);
         int[] cats = new int[3];
         for (IconPresetCatalog.Entry e : IconPresetCatalog.all()) cats[e.category]++;
-        assertEquals(10, cats[IconPresetCatalog.CAT_ROM]);
-        assertEquals(3, cats[IconPresetCatalog.CAT_GAMING]);
-        assertEquals(3, cats[IconPresetCatalog.CAT_ART]);
+        assertEquals(8, cats[IconPresetCatalog.CAT_ROM]);
+        assertEquals(6, cats[IconPresetCatalog.CAT_GAMING]);
+        assertEquals(6, cats[IconPresetCatalog.CAT_ART]);
         String src = ExtraAnimationShader.SOURCE;
-        for (int m = 11; m <= 79; m++) assertTrue("shader mode " + m, src.contains("m == " + m + ")"));
+        for (int m = 11; m <= 99; m++) assertTrue("shader mode " + m, src.contains("m == " + m + ")"));
     }
 
     @Test
     public void eightyAnimationsAreUniqueAndShaderIsFlat() {
-        assertEquals(80, AnimationCatalog.all().size());
+        assertEquals(100, AnimationCatalog.all().size());
         java.util.Set<Integer> ids = new java.util.HashSet<>();
         java.util.Set<String> names = new java.util.HashSet<>();
         for (AnimationCatalog.Entry e : AnimationCatalog.all()) {
             assertTrue(ids.add(e.id));
             assertTrue(names.add(e.en));
         }
-        for (int id = 0; id < 80; id++) assertTrue(ids.contains(id));
+        for (int id = 0; id < 100; id++) assertTrue(ids.contains(id));
         String[] added = {"HyperOS Prism", "OxygenOS Nitro", "Nothing Glyph", "ColorOS Jade", "OriginOS Crystal",
             "HarmonyOS Halo Wave", "RedMagic Reactor", "Xperia Zen", "Solar Eclipse Corona", "Nebula Burst", "Ice Shatter",
             "Molten Ring", "Ocean Biolume", "Laser Grid", "Prism Shockwave", "Quantum Tunnel", "Phoenix Flame",
@@ -386,27 +387,109 @@ public class MagiskEditionTest {
         for (int i = 0; i < added.length; i++) assertEquals(added[i], AnimationCatalog.findById(54 + i).en);
         String src = ExtraAnimationShader.SOURCE;
         assertFalse(src.contains("else if"));
-        for (int m = 11; m <= 79; m++) assertTrue("shader mode " + m, src.contains("if (m == " + m + ")"));
+        for (int m = 11; m <= 99; m++) assertTrue("shader mode " + m, src.contains("if (m == " + m + ")"));
         assertTrue(src.contains("(m >= 62 && m <= 71)"));
     }
 
     @Test
     public void opaqueIconCatalogHasSixteenIconsAndFallback() {
-        assertEquals(16, IconPresetCatalog.all().size());
+        assertEquals(20, IconPresetCatalog.all().size());
         java.util.Set<Integer> ids = new java.util.HashSet<>();
         for (IconPresetCatalog.Entry e : IconPresetCatalog.all()) assertTrue(ids.add(e.id));
-        for (int id = 0; id < 16; id++) assertTrue(ids.contains(id));
-        for (int bad : new int[]{16, 17, 25, 27, 28, -1, 999, Integer.MAX_VALUE, Integer.MIN_VALUE}) {
+        for (int id = 0; id < 20; id++) assertTrue(ids.contains(id));
+        for (int bad : new int[]{20, 21, 25, 27, 28, -1, 999, Integer.MAX_VALUE, Integer.MIN_VALUE}) {
             assertEquals(0, IconPresetCatalog.normalizeId(bad));
             assertEquals(0, IconPresetCatalog.findById(bad).id);
         }
-        assertEquals(16, IconPresetCatalog.Renderer.BASE.length);
+        assertEquals(20, IconPresetCatalog.Renderer.BASE.length);
         for (int c : IconPresetCatalog.Renderer.BASE) {
             assertEquals("opaque base", 0xFF, (c >>> 24) & 0xFF);
         }
         assertTrue(IconPresetCatalog.DISC_RADIUS >= 0.98f);
         String icons = readSource("IconPresetCatalog.java");
         assertTrue(icons.contains("c.drawCircle(0f, 0f, DISC_RADIUS, paint);"));
+    }
+
+
+    @Test
+    public void hundredAnimationsAreUniqueAndShaderIsFlat() {
+        assertEquals(100, AnimationCatalog.all().size());
+        java.util.Set<Integer> ids = new java.util.HashSet<>();
+        java.util.Set<String> names = new java.util.HashSet<>();
+        java.util.Set<String> ruNames = new java.util.HashSet<>();
+        for (AnimationCatalog.Entry e : AnimationCatalog.all()) {
+            assertTrue(ids.add(e.id));
+            assertTrue("Duplicate name " + e.en, names.add(e.en));
+            assertTrue("Duplicate RU name " + e.ru, ruNames.add(e.ru));
+        }
+        for (int id = 0; id < 100; id++) assertTrue(ids.contains(id));
+        String[] added = {"Flyme Halo", "Nubia Starwave", "Hello UI Ripple", "Nothing Matrix 3", "Pixel Tensor Glow",
+            "S25 Sonic Ring", "Leica Lens Flare", "OnePlus Glacial", "iQOO Monster Bolt", "POCO Hyper Surge",
+            "Sakura Moonburst", "Cyber Glitch Rip", "Aurora Curtain", "Event Horizon", "Electric Lotus",
+            "Retro CRT Scan", "Stained Glass", "Neon Origami", "Meteor Shower", "Biolume Pulse"};
+        assertEquals(20, added.length);
+        for (int i = 0; i < added.length; i++) {
+            AnimationCatalog.Entry e = AnimationCatalog.findById(80 + i);
+            assertEquals(added[i], e.en);
+            AnimationCatalog.Category expected = i < 10 ? AnimationCatalog.Category.ROM
+                : (e.fullscreen ? AnimationCatalog.Category.FULLSCREEN : AnimationCatalog.Category.CUSTOM);
+            assertEquals(expected, e.category);
+        }
+        for (int id : new int[]{90, 91, 92, 93, 95, 96, 98}) assertTrue("fullscreen " + id, AnimationCatalog.isFullscreen(id));
+        for (int id : new int[]{94, 97, 99}) assertFalse("local " + id, AnimationCatalog.isFullscreen(id));
+        String src = ExtraAnimationShader.SOURCE;
+        assertFalse(src.contains("else if"));
+        for (int m = 11; m <= 99; m++) assertTrue("shader mode " + m, src.contains("if (m == " + m + ")"));
+        assertTrue(src.contains("(m >= 90 && m <= 93)"));
+    }
+
+    @Test
+    public void diverseOpaqueIconCatalogHasTwentyIcons() {
+        assertEquals(20, IconPresetCatalog.all().size());
+        assertEquals(20, IconPresetCatalog.COUNT);
+        String[] icons = {"Pixel Obsidian", "One UI Midnight", "HyperOS Onyx", "OnePlus McLaren", "Nothing Dot Black",
+            "Nothing Dot White", "Leica Ultra Gold", "Touch ID Crimson", "Arc Reactor", "Crimson Iris", "Tactical HUD",
+            "Volt Bolt", "Hex Matrix", "Neon Visor", "Midnight Moon", "Diamond Prism", "Sakura Blossom", "Atomic Orbit",
+            "Yin-Yang", "Polaris Star"};
+        java.util.Set<String> names = new java.util.HashSet<>();
+        for (int i = 0; i < icons.length; i++) {
+            assertEquals(icons[i], IconPresetCatalog.findById(i).en);
+            assertTrue(names.add(icons[i]));
+        }
+        int[] cats = new int[3];
+        for (IconPresetCatalog.Entry e : IconPresetCatalog.all()) cats[e.category]++;
+        assertEquals(8, cats[IconPresetCatalog.CAT_ROM]);
+        assertEquals(6, cats[IconPresetCatalog.CAT_GAMING]);
+        assertEquals(6, cats[IconPresetCatalog.CAT_ART]);
+        for (int bad : new int[]{20, 21, 27, 28, -1, 999, Integer.MAX_VALUE, Integer.MIN_VALUE}) {
+            assertEquals(0, IconPresetCatalog.normalizeId(bad));
+        }
+        assertEquals(20, IconPresetCatalog.Renderer.BASE.length);
+        for (int c : IconPresetCatalog.Renderer.BASE) assertEquals("opaque base", 0xFF, (c >>> 24) & 0xFF);
+        String iconsSrc = readSource("IconPresetCatalog.java");
+        assertTrue(iconsSrc.contains("c.drawCircle(0f, 0f, DISC_RADIUS, paint);"));
+        for (int id = 0; id < 19; id++) assertTrue("case " + id, iconsSrc.contains("case " + id + ":"));
+    }
+
+    @Test
+    public void emojiAnimationSettingsRowIsContextual() {
+        String main = readSource("MainActivity.java");
+        assertTrue(main.contains("emojiSettingsRow = HomeUi.heroRow("));
+        assertTrue(main.contains("tr(\"Настройка анимации\", \"Animation settings\")"));
+        assertTrue(main.contains("emojiSettingsRow.setVisibility(animMode == LiquidDropView.MODE_EMOJI ? View.VISIBLE : View.GONE)"));
+        assertTrue(main.contains("emojiSettingsRow.setOnClickListener(v -> showEmojiBurstDialog())"));
+        int icon = main.indexOf("iconSubtitle = iconSub[0];");
+        int emoji = main.indexOf("emojiSettingsRow = HomeUi.heroRow(");
+        int tiles = main.indexOf("HomeUi.tile(this, \"⌖\"");
+        assertTrue(icon > 0 && emoji > icon && tiles > emoji);
+        assertTrue(main.contains("Configure emoji particles"));
+        assertTrue(main.contains("emoji_burst_set"));
+        assertTrue(main.contains("emoji_trail"));
+        for (String preset : new String[]{"👻 ✨ ✦ 💫 🫧", "🔥 ⚡ 💥 ✨", "🌸 🦋 ✨ 💗", "❄️ 💎 ✦ 🩵", "💀 👾 ⚡ 🟣"}) {
+            assertTrue("preset " + preset, main.contains(preset));
+        }
+        assertTrue(main.contains("tr(\"Вихрь\", \"Vortex\")"));
+        assertTrue(main.contains("tr(\"Вверх\", \"Rise\")"));
     }
 
     private static String readSource(String name) {

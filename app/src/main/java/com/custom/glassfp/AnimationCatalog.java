@@ -121,6 +121,26 @@ public final class AnimationCatalog {
         list.add(new Entry(77, "Лунная дымка", "Moonlight Mist", Category.CUSTOM, false));
         list.add(new Entry(78, "Плазменные дуги", "Plasma Arcs", Category.CUSTOM, false));
         list.add(new Entry(79, "Стеклянный хлопок", "Glass Pop", Category.CUSTOM, false));
+        list.add(new Entry(80, "Flyme Ореол", "Flyme Halo", Category.ROM, false));
+        list.add(new Entry(81, "Nubia Звёздная волна", "Nubia Starwave", Category.ROM, false));
+        list.add(new Entry(82, "Hello UI Рябь", "Hello UI Ripple", Category.ROM, false));
+        list.add(new Entry(83, "Nothing Matrix 3", "Nothing Matrix 3", Category.ROM, false));
+        list.add(new Entry(84, "Pixel Tensor Сияние", "Pixel Tensor Glow", Category.ROM, false));
+        list.add(new Entry(85, "S25 Звуковое кольцо", "S25 Sonic Ring", Category.ROM, false));
+        list.add(new Entry(86, "Leica Блик объектива", "Leica Lens Flare", Category.ROM, false));
+        list.add(new Entry(87, "OnePlus Ледяной пульс", "OnePlus Glacial", Category.ROM, false));
+        list.add(new Entry(88, "iQOO Monster Молния", "iQOO Monster Bolt", Category.ROM, false));
+        list.add(new Entry(89, "POCO Hyper Всплеск", "POCO Hyper Surge", Category.ROM, false));
+        list.add(new Entry(90, "Сакура под луной", "Sakura Moonburst", Category.FULLSCREEN, true));
+        list.add(new Entry(91, "Кибер-глитч разрыв", "Cyber Glitch Rip", Category.FULLSCREEN, true));
+        list.add(new Entry(92, "Занавес авроры", "Aurora Curtain", Category.FULLSCREEN, true));
+        list.add(new Entry(93, "Горизонт событий", "Event Horizon", Category.FULLSCREEN, true));
+        list.add(new Entry(94, "Электрический лотос", "Electric Lotus", Category.CUSTOM, false));
+        list.add(new Entry(95, "Ретро ЭЛТ-скан", "Retro CRT Scan", Category.FULLSCREEN, true));
+        list.add(new Entry(96, "Витраж", "Stained Glass", Category.FULLSCREEN, true));
+        list.add(new Entry(97, "Неоновое оригами", "Neon Origami", Category.CUSTOM, false));
+        list.add(new Entry(98, "Метеоритный дождь", "Meteor Shower", Category.FULLSCREEN, true));
+        list.add(new Entry(99, "Биолюминесцентный пульс", "Biolume Pulse", Category.CUSTOM, false));
         ENTRIES = Collections.unmodifiableList(list);
     }
 
