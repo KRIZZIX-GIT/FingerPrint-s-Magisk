@@ -11,6 +11,41 @@ public final class PrefsHelper {
 
     private PrefsHelper() {}
 
+    public static float animSpeed(SharedPreferences sp) {
+        if (sp.contains("anim_speed")) {
+            return AnimationTiming.clampSpeed(sp.getFloat("anim_speed", 1.0f));
+        }
+        return AnimationTiming.clampSpeed(sp.getInt("anim_speed_pct", 100) / 100f);
+    }
+
+    public static int tailMode(SharedPreferences sp) {
+        return AnimationTiming.normalizeMode(sp.getInt("tail_mode", AnimationTiming.TAIL_NORMAL));
+    }
+
+    public static int tailDelay(SharedPreferences sp) {
+        return AnimationTiming.normalizeDelay(sp.getInt("tail_delay_ms", AnimationTiming.DEFAULT_DELAY_MS));
+    }
+
+    public static void applyTiming(Context ctx, LiquidDropView view) {
+        SharedPreferences sp = getPrefs(ctx);
+        view.setAnimSpeedMultiplier(animSpeed(sp));
+        view.setTail(tailMode(sp), tailDelay(sp));
+    }
+
+    private static void mirrorTimingAndIcons(SharedPreferences src, SharedPreferences.Editor ed) {
+        ed.putFloat("anim_speed", animSpeed(src));
+        ed.putInt("tail_mode", tailMode(src));
+        ed.putInt("tail_delay_ms", tailDelay(src));
+        ed.putInt("icon_type", src.getInt("icon_type", 0));
+        ed.putInt("icon_preset_id", src.getInt("icon_preset_id", 0));
+        ed.putInt("icon_size", src.getInt("icon_size", src.getInt("size", 260)));
+        ed.putString("custom_symbol", src.getString("custom_symbol", "👻"));
+        ed.putFloat("icon_crop_scale", src.getFloat("icon_crop_scale", 1f));
+        ed.putFloat("icon_crop_dx", src.getFloat("icon_crop_dx", 0f));
+        ed.putFloat("icon_crop_dy", src.getFloat("icon_crop_dy", 0f));
+        ed.putLong("icon_updated_ms", src.getLong("icon_updated_ms", 0L));
+    }
+
     public static boolean isUserUnlocked(Context ctx) {
         try {
             UserManager um = (UserManager) ctx.getSystemService(Context.USER_SERVICE);
@@ -69,6 +104,7 @@ public final class PrefsHelper {
             ed.putInt("scanner_type", src.getInt("scanner_type", TouchDetectorOverlayService.SCANNER_OPTICAL));
             ed.putInt(PREF_TRIGGER_MODE, triggerMode(src));
             ed.putBoolean("setup_completed", src.getBoolean("setup_completed", false));
+            mirrorTimingAndIcons(src, ed);
             ed.apply();
         } catch (Throwable ignored) {}
     }

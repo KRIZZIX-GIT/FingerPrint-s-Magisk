@@ -203,7 +203,7 @@ public class MagiskEditionTest {
 
     @Test
     public void animationCatalogPreservesIdsAndFallbacks() {
-        for (int id = 0; id <= 30; id++) {
+        for (int id = 0; id <= 45; id++) {
             assertTrue(AnimationCatalog.contains(id));
             assertEquals(id, AnimationCatalog.findById(id).id);
             assertEquals(id >= 11, AnimationCatalog.isNewEffect(id));
@@ -219,7 +219,7 @@ public class MagiskEditionTest {
         assertEquals(8, LiquidDropView.MODE_EMOJI);
         assertEquals(9, LiquidDropView.MODE_SPRING);
         assertEquals(10, LiquidDropView.MODE_FROST);
-        for (int invalid : new int[]{-1, 31, Integer.MIN_VALUE, Integer.MAX_VALUE}) {
+        for (int invalid : new int[]{-1, 46, Integer.MIN_VALUE, Integer.MAX_VALUE}) {
             assertFalse(AnimationCatalog.contains(invalid));
             assertEquals(LiquidDropView.MODE_EMOJI, AnimationCatalog.findById(invalid).id);
             assertFalse(AnimationCatalog.isFullscreen(invalid));
@@ -230,16 +230,117 @@ public class MagiskEditionTest {
     @Test
     public void animationCatalogCategoriesAndFullscreenFlags() {
         for (AnimationCatalog.Entry e : AnimationCatalog.all()) {
-            boolean expected = e.id == 1 || (e.id >= 11 && e.id <= 16);
+            boolean expected = e.id == 1 || (e.id >= 11 && e.id <= 16) || (e.id >= 42 && e.id <= 44);
             assertEquals("Fullscreen flag for " + e.id, expected, e.fullscreen);
             assertEquals(expected, AnimationCatalog.isFullscreen(e.id));
             AnimationCatalog.Category category = expected ? AnimationCatalog.Category.FULLSCREEN
-                : (e.id >= 17 && e.id <= 21) ? AnimationCatalog.Category.ROM
+                : ((e.id >= 17 && e.id <= 21) || (e.id >= 31 && e.id <= 41)) ? AnimationCatalog.Category.ROM
                 : AnimationCatalog.Category.CUSTOM;
             assertEquals(category, e.category);
         }
-        assertEquals(7, AnimationCatalog.filter(AnimationCatalog.Category.FULLSCREEN).size());
-        assertEquals(5, AnimationCatalog.filter(AnimationCatalog.Category.ROM).size());
-        assertEquals(19, AnimationCatalog.filter(AnimationCatalog.Category.CUSTOM).size());
+        assertEquals(10, AnimationCatalog.filter(AnimationCatalog.Category.FULLSCREEN).size());
+        assertEquals(16, AnimationCatalog.filter(AnimationCatalog.Category.ROM).size());
+        assertEquals(20, AnimationCatalog.filter(AnimationCatalog.Category.CUSTOM).size());
+    }
+
+    @Test
+    public void animationCatalogContainsAll46AndRomFamilies() {
+        assertEquals(46, AnimationCatalog.all().size());
+        java.util.Set<Integer> ids = new java.util.HashSet<>();
+        for (AnimationCatalog.Entry e : AnimationCatalog.all()) {
+            assertTrue(ids.add(e.id));
+            assertFalse(e.ru.trim().isEmpty());
+            assertFalse(e.en.trim().isEmpty());
+            assertNotNull(e.category);
+        }
+        String[] families = {"MIUI", "HyperOS", "OnePlus", "OxygenOS", "ColorOS", "Realme",
+            "OriginOS", "iQOO", "HarmonyOS", "MagicOS", "One UI", "Nothing Glyph"};
+        for (String family : families) {
+            boolean found = false;
+            for (AnimationCatalog.Entry e : AnimationCatalog.filter(AnimationCatalog.Category.ROM)) {
+                if (e.en.contains(family)) found = true;
+            }
+            assertTrue("Missing ROM family " + family, found);
+        }
+        assertEquals("Sakura Petals", AnimationCatalog.findById(45).en);
+        assertEquals("Simple / Minimal", AnimationCatalog.findById(30).en);
+    }
+
+    @Test
+    public void animationTimingNormalAndGlobalSpeed() {
+        AnimationTiming.Frame f = AnimationTiming.computeFrame(500, 1000, 1f, AnimationTiming.TAIL_NORMAL, 800);
+        assertEquals(0.5f, f.progress, 0.0001f);
+        assertEquals(1f, f.alpha, 0.0001f);
+        assertFalse(f.finished);
+        assertTrue(AnimationTiming.computeFrame(1000, 1000, 1f, 0, 800).finished);
+        assertEquals(0.25f, AnimationTiming.computeFrame(500, 1000, 0.5f, 0, 800).progress, 0.0001f);
+        assertFalse(AnimationTiming.computeFrame(1999, 1000, 0.5f, 0, 800).finished);
+        assertTrue(AnimationTiming.computeFrame(2000, 1000, 0.5f, 0, 800).finished);
+        assertEquals(0.5f, AnimationTiming.computeFrame(250, 1000, 2f, 0, 800).progress, 0.0001f);
+        assertTrue(AnimationTiming.computeFrame(500, 1000, 2f, 0, 800).finished);
+        assertEquals(0.5f, AnimationTiming.clampSpeed(0.1f), 0.0001f);
+        assertEquals(2.5f, AnimationTiming.clampSpeed(9f), 0.0001f);
+        assertEquals(1f, AnimationTiming.clampSpeed(Float.NaN), 0.0001f);
+        assertEquals(0f, AnimationTiming.computeFrame(-10, 1000, 1f, 0, 800).progress, 0.0001f);
+    }
+
+    @Test
+    public void animationTimingFadeOut() {
+        int mode = AnimationTiming.TAIL_FADE_OUT;
+        AnimationTiming.Frame before = AnimationTiming.computeFrame(799, 2000, 1f, mode, 800);
+        assertEquals(1f, before.alpha, 0.0001f);
+        assertEquals(1f, AnimationTiming.computeFrame(800, 2000, 1f, mode, 800).alpha, 0.0001f);
+        assertEquals(0.75f, AnimationTiming.computeFrame(870, 2000, 1f, mode, 800).alpha, 0.0001f);
+        AnimationTiming.Frame mid = AnimationTiming.computeFrame(940, 2000, 1f, mode, 800);
+        assertEquals(0.5f, mid.alpha, 0.0001f);
+        assertEquals(0.47f, mid.progress, 0.0001f);
+        assertFalse(mid.finished);
+        assertEquals(0.25f, AnimationTiming.computeFrame(1010, 2000, 1f, mode, 800).alpha, 0.0001f);
+        AnimationTiming.Frame end = AnimationTiming.computeFrame(1080, 2000, 1f, mode, 800);
+        assertEquals(0f, end.alpha, 0.0001f);
+        assertTrue(end.finished);
+        assertTrue(AnimationTiming.computeFrame(600, 500, 1f, mode, 800).finished);
+    }
+
+    @Test
+    public void animationTimingSpeedUpTail() {
+        int mode = AnimationTiming.TAIL_SPEED_UP;
+        assertEquals(0.2f, AnimationTiming.computeFrame(400, 2000, 1f, mode, 800).progress, 0.0001f);
+        assertEquals(0.4f, AnimationTiming.computeFrame(800, 2000, 1f, mode, 800).progress, 0.0001f);
+        AnimationTiming.Frame f = AnimationTiming.computeFrame(900, 2000, 1f, mode, 800);
+        assertEquals((800f + 100f * 2.8f) / 2000f, f.progress, 0.0001f);
+        assertEquals(1f, f.alpha, 0.0001f);
+        assertFalse(f.finished);
+        float end = 800f + 1200f / 2.8f;
+        assertFalse(AnimationTiming.computeFrame(end - 2f, 2000, 1f, mode, 800).finished);
+        assertTrue(AnimationTiming.computeFrame(end + 2f, 2000, 1f, mode, 800).finished);
+        assertEquals(300, AnimationTiming.normalizeDelay(0));
+        assertEquals(2000, AnimationTiming.normalizeDelay(5000));
+        assertEquals(800, AnimationTiming.normalizeDelay(820));
+        assertEquals(AnimationTiming.TAIL_NORMAL, AnimationTiming.normalizeMode(99));
+    }
+
+    @Test
+    public void iconPresetCatalogIsValid() {
+        assertTrue(IconPresetCatalog.all().size() >= 12);
+        java.util.Set<Integer> ids = new java.util.HashSet<>();
+        int rom = 0, custom = 0;
+        for (IconPresetCatalog.Entry e : IconPresetCatalog.all()) {
+            assertTrue(ids.add(e.id));
+            assertNotNull(e.ru);
+            assertNotNull(e.en);
+            assertFalse(e.ru.trim().isEmpty());
+            assertFalse(e.en.trim().isEmpty());
+            assertSame(e, IconPresetCatalog.findById(e.id));
+            if (e.rom) rom++; else custom++;
+        }
+        assertTrue(rom >= 8);
+        assertTrue(custom >= 6);
+        assertSame(IconPresetCatalog.all().get(0), IconPresetCatalog.findById(-1));
+        assertSame(IconPresetCatalog.all().get(0), IconPresetCatalog.findById(999));
+        assertEquals(0, LiquidDropView.ICON_NONE);
+        assertEquals(1, LiquidDropView.ICON_SYMBOL);
+        assertEquals(2, LiquidDropView.ICON_GIF);
+        assertEquals(3, LiquidDropView.ICON_PRESET);
     }
 }

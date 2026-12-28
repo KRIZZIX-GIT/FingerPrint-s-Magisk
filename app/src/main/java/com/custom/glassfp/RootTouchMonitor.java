@@ -50,6 +50,7 @@ public class RootTouchMonitor {
 
     public interface TouchListener {
         void onTouchDown(float screenX, float screenY);
+        default void onTouchUp() {}
     }
 
     public static final class TouchDeviceInfo {
@@ -93,11 +94,15 @@ public class RootTouchMonitor {
         private boolean btnTouchNewDown = false;
         private boolean sawTrackingId = false;
 
+        private boolean releasePending = false;
+
         interface RawTouchCallback {
             void onRawTouchDown(int rawX, int rawY);
+            default void onRawTouchUp() {}
         }
 
         void reset() {
+            releasePending = false;
             currentSlot = 0;
             btnTouchDown = false;
             btnTouchNewDown = false;
@@ -140,6 +145,7 @@ public class RootTouchMonitor {
                 } else if (code == ABS_MT_TRACKING_ID) {
                     sawTrackingId = true;
                     if (value == -1) {
+                        if (slotDown[currentSlot]) releasePending = true;
                         slotDown[currentSlot] = false;
                         slotNewDown[currentSlot] = false;
                     } else {
@@ -162,6 +168,7 @@ public class RootTouchMonitor {
                     }
                     btnTouchDown = true;
                 } else if (value == 0) {
+                    if (btnTouchDown) releasePending = true;
                     btnTouchDown = false;
                     btnTouchNewDown = false;
                 }
@@ -184,6 +191,12 @@ public class RootTouchMonitor {
                     }
                 }
                 btnTouchNewDown = false;
+                if (releasePending) {
+                    releasePending = false;
+                    boolean anyDown = btnTouchDown;
+                    for (int s = 0; s < MAX_SLOTS; s++) anyDown |= slotDown[s];
+                    if (!anyDown && cb != null) cb.onRawTouchUp();
+                }
             }
         }
     }
@@ -370,10 +383,18 @@ public class RootTouchMonitor {
                 final int[] ev = new int[3];
                 long eventsRead = 0;
                 InputStream in = proc.getInputStream();
+                final MtEventParser.RawTouchCallback callback = new MtEventParser.RawTouchCallback() {
+                    @Override public void onRawTouchDown(int rawX, int rawY) {
+                        dispatchTouch(activeDev, rawX, rawY);
+                    }
+                    @Override public void onRawTouchUp() {
+                        if (running && listener != null) listener.onTouchUp();
+                    }
+                };
                 while (running && readFully(in, buf, eventSize)) {
                     if (!decodeInputEvent(buf, 0, eventSize, ev)) break;
                     eventsRead++;
-                    parser.feedEvent(ev[0], ev[1], ev[2], (rawX, rawY) -> dispatchTouch(activeDev, rawX, rawY));
+                    parser.feedEvent(ev[0], ev[1], ev[2], callback);
                 }
 
                 if (running) {

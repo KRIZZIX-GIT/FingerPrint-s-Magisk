@@ -45,6 +45,77 @@ public class TouchDetectorOverlayService extends AccessibilityService {
     public static boolean isConnected() { return connected; }
     public static boolean isMonitorRunning() { return monitorRunning; }
 
+    private LiquidDropView iconOverlayView;
+    private android.hardware.display.DisplayManager displayManager;
+    private boolean iconSuppressed = false;
+    private long iconSuppressedAt = 0L;
+    private boolean iconSuccessHidden = false;
+    private SharedPreferences observedPrefs;
+    private String iconConfigSignature = "";
+
+    private final Runnable restoreIconRunnable = () -> {
+        iconSuppressed = false;
+        syncIconOverlay();
+        TouchDetectorOverlayService.this.uiHandler.removeCallbacks(TouchDetectorOverlayService.this.iconWatchdog);
+        TouchDetectorOverlayService.this.uiHandler.postDelayed(TouchDetectorOverlayService.this.iconWatchdog, 250L);
+    };
+
+    private final Runnable iconWatchdog = new Runnable() {
+        @Override public void run() {
+            if (!connected) return;
+            if (iconSuppressed && !iconSuccessHidden
+                && SystemClock.uptimeMillis() - iconSuppressedAt >= 2_500L) {
+                // Recover if the device did not report a release or failure event.
+                iconSuppressed = false;
+            }
+            if (iconSuccessHidden && isLocked()
+                && SystemClock.uptimeMillis() - iconSuppressedAt >= 2_500L) {
+                iconSuccessHidden = false;
+                iconSuppressed = false;
+            }
+            if (iconOverlayView != null && !iconOverlayView.isAttachedToWindow()) {
+                removeIconOverlay();
+            }
+            syncIconOverlay();
+            uiHandler.postDelayed(this, 1_000L);
+        }
+    };
+
+    private final android.hardware.display.DisplayManager.DisplayListener displayListener =
+        new android.hardware.display.DisplayManager.DisplayListener() {
+            @Override public void onDisplayAdded(int displayId) {}
+            @Override public void onDisplayRemoved(int displayId) {}
+            @Override public void onDisplayChanged(int displayId) {
+                if (displayId != android.view.Display.DEFAULT_DISPLAY) return;
+                if (!isInteractiveDisplay()) {
+                    removeIconOverlay();
+                } else {
+                    if (!isLocked() && prevLocked && !unlockHandled) {
+                        onUnlocked();
+                    } else {
+                        syncMonitor(false);
+                        syncIconOverlay();
+                    }
+                }
+            }
+        };
+
+    private final SharedPreferences.OnSharedPreferenceChangeListener iconPrefsListener = (sp, key) -> {
+        if (key == null || key.startsWith("icon_") || key.equals("custom_symbol")
+            || key.equals("pos_x") || key.equals("pos_y")) {
+            TouchDetectorOverlayService.this.uiHandler.post(() -> {
+                if (!connected) return;
+                String signature = currentIconSignature();
+                if (!signature.equals(iconConfigSignature)) {
+                    iconConfigSignature = signature;
+                    removeIconOverlay();
+                    syncMonitor(false);
+                    syncIconOverlay();
+                }
+            });
+        }
+    };
+
     private WindowManager wm;
     private KeyguardManager km;
     private PowerManager pm;
@@ -138,6 +209,10 @@ public class TouchDetectorOverlayService extends AccessibilityService {
                     break;
                 }
                 case Intent.ACTION_SCREEN_OFF:
+                    removeIconOverlay();
+                    iconSuppressed = false;
+                    iconSuccessHidden = false;
+                    uiHandler.removeCallbacks(restoreIconRunnable);
                     destroyOverlay("screen-off");
                     resetState(true);
                     // Keyguard state can lag right after screen off; always listen while off/AOD.
@@ -148,12 +223,15 @@ public class TouchDetectorOverlayService extends AccessibilityService {
                     break;
                 case Intent.ACTION_USER_UNLOCKED:
                     PrefsHelper.mirror(TouchDetectorOverlayService.this);
+                    registerIconPrefsListener();
+                    removeIconOverlay();
                     loadWallpaperFromDisk();
                     syncWallpaper();
                     stopMonitor();
                     syncMonitor(true);
                     break;
             }
+            syncIconOverlay();
         }
     };
 
@@ -196,6 +274,15 @@ public class TouchDetectorOverlayService extends AccessibilityService {
         uiHandler.removeCallbacks(wallpaperSyncRunnable);
         uiHandler.postDelayed(wallpaperSyncRunnable, WALLPAPER_SYNC_MS);
 
+        displayManager = (android.hardware.display.DisplayManager) getSystemService(DISPLAY_SERVICE);
+        if (displayManager != null) {
+            displayManager.unregisterDisplayListener(displayListener);
+            displayManager.registerDisplayListener(displayListener, uiHandler);
+        }
+        registerIconPrefsListener();
+        uiHandler.removeCallbacks(iconWatchdog);
+        uiHandler.postDelayed(iconWatchdog, 1_000L);
+
         DeviceCompatProfile.detect().log();
         PrefsHelper.mirror(this);
         loadWallpaperFromDisk();
@@ -226,24 +313,36 @@ public class TouchDetectorOverlayService extends AccessibilityService {
         }
         udfpsRunning = true;
 
-        if (PrefsHelper.triggerMode(PrefsHelper.getPrefs(this)) != PrefsHelper.TRIGGER_HYBRID) {
+        boolean hybrid = PrefsHelper.triggerMode(PrefsHelper.getPrefs(this)) == PrefsHelper.TRIGGER_HYBRID;
+        // Raw touch data arrives before most fingerprint logs. When an icon is enabled,
+        // use it to hide the icon even if animations themselves are triggered only by UDFPS.
+        if (!hybrid && !isCustomIconEnabled()) {
             if (monitor != null) monitor.stop();
             monitor = null;
             monitorRunning = false;
             return;
         }
         if (monitor != null && monitor.isRunning()) {
-            monitorRunning = true;
+            monitorRunning = hybrid;
             return;
         }
         if (monitor != null) monitor.stop();
         final RootTouchMonitor[] holder = new RootTouchMonitor[1];
-        holder[0] = new RootTouchMonitor(this, wm, (x, y) -> {
-            if (monitor == holder[0]) onRootTouchDown(x, y);
+        holder[0] = new RootTouchMonitor(this, wm, new RootTouchMonitor.TouchListener() {
+            @Override public void onTouchDown(float x, float y) {
+                if (monitor == holder[0]) onRootTouchDown(x, y);
+            }
+            @Override public void onTouchUp() {
+                uiHandler.post(() -> {
+                    if (monitor == holder[0] && iconSuppressed && !iconSuccessHidden) {
+                        scheduleIconRestore();
+                    }
+                });
+            }
         });
         monitor = holder[0];
         monitor.start();
-        monitorRunning = true;
+        monitorRunning = hybrid;
     }
 
     private void stopUdfps() {
@@ -286,6 +385,13 @@ public class TouchDetectorOverlayService extends AccessibilityService {
     }
 
     private void onUdfpsEvent(UdfpsSensorMonitor.Event event) {
+        if (event == UdfpsSensorMonitor.Event.FINGER_DOWN || event == UdfpsSensorMonitor.Event.AUTH_SUCCEEDED) {
+            hideIconImmediately();
+            if (event == UdfpsSensorMonitor.Event.AUTH_SUCCEEDED) iconSuccessHidden = true;
+        } else if (event == UdfpsSensorMonitor.Event.FINGER_UP || event == UdfpsSensorMonitor.Event.AUTH_FAILED) {
+            if (event == UdfpsSensorMonitor.Event.AUTH_FAILED) iconSuccessHidden = false;
+            if (!iconSuccessHidden) scheduleIconRestore();
+        }
         // Finger-up and failed attempts must not interrupt an animation already playing.
         if (event != UdfpsSensorMonitor.Event.FINGER_DOWN
             && event != UdfpsSensorMonitor.Event.AUTH_SUCCEEDED) return;
@@ -317,10 +423,11 @@ public class TouchDetectorOverlayService extends AccessibilityService {
         SharedPreferences sp = PrefsHelper.getPrefs(this);
         int cx = sp.getInt("pos_x", 540);
         int cy = sp.getInt("pos_y", 1750);
-        if (PrefsHelper.triggerMode(sp) != PrefsHelper.TRIGGER_HYBRID) return;
+        if (PrefsHelper.triggerMode(sp) != PrefsHelper.TRIGGER_HYBRID && !isCustomIconEnabled()) return;
         float radius = PrefsHelper.computeScannerHitRadiusPx(getResources().getDisplayMetrics().density);
         if (Math.hypot(x - cx, y - cy) > radius) return;
         uiHandler.post(() -> {
+            hideIconImmediately();
             if (PrefsHelper.triggerMode(PrefsHelper.getPrefs(this)) != PrefsHelper.TRIGGER_HYBRID) return;
             if (!isLocked()) return;
             blockedByNonFp = false;
@@ -341,6 +448,8 @@ public class TouchDetectorOverlayService extends AccessibilityService {
     }
 
     private void onUnlocked() {
+        removeIconOverlay();
+        uiHandler.removeCallbacks(restoreIconRunnable);
         if (unlockHandled) return;
         unlockHandled = true;
         prevLocked = false;
@@ -429,6 +538,8 @@ public class TouchDetectorOverlayService extends AccessibilityService {
         boolean lockedNow = isLocked();
         if (lockedNow) {
             if (!prevLocked) {
+                iconSuppressed = false;
+                iconSuccessHidden = false;
                 unlockHandled = false;
                 blockedByNonFp = false;
                 awaitingLateAuth = false;
@@ -441,6 +552,8 @@ public class TouchDetectorOverlayService extends AccessibilityService {
             return;
         }
         prevLocked = lockedNow;
+        if (blockedByNonFp) removeIconOverlay();
+        else if (!iconSuppressed && iconOverlayView == null) syncIconOverlay();
     }
 
     private void playAnimation(boolean requireLocked) {
@@ -455,12 +568,7 @@ public class TouchDetectorOverlayService extends AccessibilityService {
         }
 
         SharedPreferences prefs = PrefsHelper.getPrefs(this);
-        int scannerType = prefs.getInt("scanner_type", SCANNER_OPTICAL);
-        int speedPct = Math.max(50, Math.min(200, prefs.getInt("anim_speed_pct", 100)));
-        float baseSpeed = speedPct / 100f;
-        float speed = scannerType == SCANNER_OPTICAL
-            ? Math.max(0.5f, baseSpeed * 0.92f)
-            : Math.min(2.5f, baseSpeed * 1.15f);
+        hideIconImmediately();
 
         int cx = prefs.getInt("pos_x", 540);
         int cy = prefs.getInt("pos_y", 1750);
@@ -480,7 +588,8 @@ public class TouchDetectorOverlayService extends AccessibilityService {
         dropView.setAnimMode(mode);
         dropView.setEmojiTrail(prefs.getInt("emoji_trail", LiquidDropView.EMOJI_TRAIL_FAN));
         dropView.setEmojiBurstSet(prefs.getString("emoji_burst_set", LiquidDropView.DEFAULT_EMOJI_SET));
-        dropView.setAnimSpeedMultiplier(speed);
+        PrefsHelper.applyTiming(this, dropView);
+        dropView.setSuppressAnimationIcon(true);
         dropView.setGeometry(fullscreen ? cx : boxW / 2f, fullscreen ? cy : boxH / 2f, effectSize);
         if (wallpaperCache != null && !wallpaperCache.isRecycled()) {
             dropView.setBackground(wallpaperCache, screenW, screenH, left, top);
@@ -516,7 +625,13 @@ public class TouchDetectorOverlayService extends AccessibilityService {
 
     private void onAnimationDone(long gen) {
         uiHandler.post(() -> {
-            if (gen == animGen) destroyOverlay("animation-done");
+            if (gen == animGen) {
+                destroyOverlay("animation-done");
+                if (isLocked() && isInteractiveDisplay() && !iconSuccessHidden) {
+                    // If the finger is still down, the release event or watchdog restores the icon.
+                    if (!iconSuppressed) syncIconOverlay();
+                }
+            }
         });
     }
 
@@ -534,6 +649,120 @@ public class TouchDetectorOverlayService extends AccessibilityService {
             dropView = null;
             dropParams = null;
             isAttached = false;
+        }
+    }
+
+    private boolean isCustomIconEnabled() {
+        return PrefsHelper.getPrefs(this).getInt("icon_type", LiquidDropView.ICON_NONE) != LiquidDropView.ICON_NONE;
+    }
+
+    private boolean isInteractiveDisplay() {
+        if (!isScreenOn()) return false;
+        if (displayManager == null) return true;
+        android.view.Display d = displayManager.getDisplay(android.view.Display.DEFAULT_DISPLAY);
+        return d == null || d.getState() == android.view.Display.STATE_ON;
+    }
+
+    private String currentIconSignature() {
+        SharedPreferences sp = PrefsHelper.getPrefs(this);
+        return sp.getInt("icon_type", 0) + "|" + sp.getInt("icon_preset_id", 0) + "|"
+            + sp.getInt("icon_size", 260) + "|" + sp.getString("custom_symbol", "👻") + "|"
+            + sp.getFloat("icon_crop_scale", 1f) + "|" + sp.getFloat("icon_crop_dx", 0f) + "|"
+            + sp.getFloat("icon_crop_dy", 0f) + "|" + sp.getLong("icon_updated_ms", 0L) + "|"
+            + sp.getInt("pos_x", 540) + "|" + sp.getInt("pos_y", 1750);
+    }
+
+    private void registerIconPrefsListener() {
+        if (observedPrefs != null) observedPrefs.unregisterOnSharedPreferenceChangeListener(iconPrefsListener);
+        observedPrefs = PrefsHelper.getPrefs(this);
+        observedPrefs.registerOnSharedPreferenceChangeListener(iconPrefsListener);
+        iconConfigSignature = currentIconSignature();
+    }
+
+    private void hideIconImmediately() {
+        iconSuppressed = true;
+        iconSuppressedAt = SystemClock.uptimeMillis();
+        uiHandler.removeCallbacks(restoreIconRunnable);
+        if (iconOverlayView != null) {
+            iconOverlayView.animate().cancel();
+            iconOverlayView.setAlpha(0f);
+            iconOverlayView.setVisibility(View.GONE);
+        }
+    }
+
+    private void scheduleIconRestore() {
+        uiHandler.removeCallbacks(restoreIconRunnable);
+        uiHandler.postDelayed(restoreIconRunnable, 180L);
+    }
+
+    private void removeIconOverlay() {
+        if (iconOverlayView != null) {
+            LiquidDropView old = iconOverlayView;
+            iconOverlayView = null;
+            old.setVisibility(View.GONE);
+            try {
+                if (wm != null) wm.removeViewImmediate(old);
+            } catch (Throwable ignored) {}
+        }
+    }
+
+    private void syncIconOverlay() {
+        if (wm == null || !connected) return;
+        if (!isLocked() || !isInteractiveDisplay() || blockedByNonFp || !isCustomIconEnabled()) {
+            removeIconOverlay();
+            return;
+        }
+        if (iconSuppressed || animActive) {
+            if (iconOverlayView != null) {
+                iconOverlayView.setAlpha(0f);
+                iconOverlayView.setVisibility(View.GONE);
+            }
+            return;
+        }
+        if (iconOverlayView != null) {
+            if (iconOverlayView.isAttachedToWindow()) {
+                if (iconOverlayView.getVisibility() != View.VISIBLE) {
+                    iconOverlayView.resetIdleIcon();
+                    iconOverlayView.setVisibility(View.VISIBLE);
+                    iconOverlayView.setAlpha(0f);
+                    iconOverlayView.animate().alpha(1f).setDuration(120L).start();
+                }
+                return;
+            }
+            removeIconOverlay();
+        }
+        try {
+            SharedPreferences sp = PrefsHelper.getPrefs(this);
+            int[] screen = WallpaperExtractor.screenSize(this);
+            int cx = sp.getInt("pos_x", screen[0] / 2);
+            int cy = sp.getInt("pos_y", Math.round(screen[1] * 0.73f));
+            int size = Math.max(80, Math.min(600, sp.getInt("icon_size", 260)));
+            // Leave room for the icon without covering more of the lock screen than necessary.
+            int box = Math.round(size * 1.15f);
+            LiquidDropView view = new LiquidDropView(this);
+            view.setPreviewMode(false);
+            view.setGeometry(box / 2f, box / 2f, size, size);
+            view.loadIconFromPrefs(sp);
+            view.refreshThemeColors();
+
+            WindowManager.LayoutParams params = new WindowManager.LayoutParams(
+                box, box, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                    | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                    | WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
+                    | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                    | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+                    | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+                PixelFormat.TRANSLUCENT);
+            params.gravity = Gravity.TOP | Gravity.START;
+            params.x = cx - box / 2;
+            params.y = cy - box / 2;
+            params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+            wm.addView(view, params);
+            iconOverlayView = view;
+        } catch (Throwable t) {
+            Log.w(TAG, "icon overlay mount failed", t);
+            removeIconOverlay();
         }
     }
 
@@ -601,10 +830,13 @@ public class TouchDetectorOverlayService extends AccessibilityService {
     @Override public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
         refreshWallpaperOnView();
+        removeIconOverlay();
+        syncIconOverlay();
     }
 
     @Override public boolean onUnbind(Intent intent) {
         connected = false;
+        removeIconOverlay();
         stopMonitor();
         destroyOverlay("unbind");
         return super.onUnbind(intent);
@@ -612,6 +844,12 @@ public class TouchDetectorOverlayService extends AccessibilityService {
 
     @Override public void onDestroy() {
         connected = false;
+        removeIconOverlay();
+        if (displayManager != null) displayManager.unregisterDisplayListener(displayListener);
+        if (observedPrefs != null) {
+            observedPrefs.unregisterOnSharedPreferenceChangeListener(iconPrefsListener);
+            observedPrefs = null;
+        }
         stopMonitor();
         destroyOverlay("service-destroy");
         uiHandler.removeCallbacksAndMessages(null);

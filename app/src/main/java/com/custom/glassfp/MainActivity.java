@@ -90,13 +90,12 @@ public class MainActivity extends Activity {
         posY = prefs.getInt("pos_y", Math.round(sz[1] * 0.73f));
         effectSize = clamp(PrefsHelper.effectSize(prefs), 100, 600);
         animMode = AnimationCatalog.findById(prefs.getInt("anim_mode", LiquidDropView.MODE_EMOJI)).id;
-        speedPct = clamp(prefs.getInt("anim_speed_pct", 100), 50, 200);
+        speedPct = Math.round(PrefsHelper.animSpeed(prefs) * 100);
         // Remove settings that only belonged to the standalone app.
-        prefs.edit().remove("icon_type").remove("custom_symbol").remove("icon_size")
-            .remove("icon_crop_scale").remove("icon_crop_dx").remove("icon_crop_dy")
-            .remove("icon_updated_ms").remove("root_mode_enabled").remove("rom_override").apply();
-        //noinspection ResultOfMethodCallIgnored
-        new File(getFilesDir(), "custom_fp_icon.gif").delete();
+        prefs.edit().remove("root_mode_enabled").remove("rom_override").apply();
+        if (!prefs.contains("icon_type")) {
+            prefs.edit().putInt("icon_type", LiquidDropView.ICON_NONE).apply();
+        }
 
         buildUi();
         savePrefs();
@@ -118,8 +117,9 @@ public class MainActivity extends Activity {
         preview.setAnimMode(animMode);
         preview.setEmojiTrail(prefs.getInt("emoji_trail", LiquidDropView.EMOJI_TRAIL_FAN));
         preview.setEmojiBurstSet(prefs.getString("emoji_burst_set", LiquidDropView.DEFAULT_EMOJI_SET));
-        preview.setAnimSpeedMultiplier(speedPct / 100f);
-        preview.setGeometry(posX, posY, effectSize);
+        PrefsHelper.applyTiming(this, preview);
+        preview.loadIconFromPrefs(prefs);
+        preview.setGeometry(posX, posY, prefs.getInt("icon_size", 260), effectSize);
         root.addView(preview, new FrameLayout.LayoutParams(-1, -1));
 
         ring = new RingView(this);
@@ -148,7 +148,9 @@ public class MainActivity extends Activity {
         gear.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
         gear.setContentDescription(tr("Настройки", "Settings"));
         gear.setOnClickListener(v -> showSettings());
-        header.addView(gear, new LinearLayout.LayoutParams(dp(42), dp(42)));
+        previewControls = new PreviewControls(this, isRu(), root, preview, bgView);
+        header.addView(previewControls.createEyeButton());
+        header.addView(gear, new LinearLayout.LayoutParams(dp(44), dp(44)));
         top.addView(header);
 
         catalogButton = AnimationCatalogDialog.createCatalogButton(this, isRu());
@@ -260,7 +262,7 @@ public class MainActivity extends Activity {
 
         LinearLayout bottom = card();
         LinearLayout speedRow = row();
-        speedText = text("", 12, colText, true);
+        speedText = text(tr("Тип сканера", "Scanner type"), 13, colText, true);
         speedRow.addView(speedText, new LinearLayout.LayoutParams(0, -2, 1f));
         Button scanner = button("", colSecondary, colOnSecondary);
         updateScannerLabel(scanner);
@@ -275,18 +277,35 @@ public class MainActivity extends Activity {
         speedRow.addView(scanner, new LinearLayout.LayoutParams(dp(150), dp(30)));
         bottom.addView(speedRow);
 
-        SeekBar speed = slider(150, speedPct - 50);
-        speed.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar s, int p, boolean fromUser) {
+        LinearLayout iconActions = row();
+        Button iconButton = button(tr("Значок отпечатка", "Fingerprint Icon"), colSecondary, colOnSecondary);
+        iconButton.setOnClickListener(v -> showIconPickerDialog());
+        iconActions.addView(iconButton, new LinearLayout.LayoutParams(-1, dp(44)));
+        LinearLayout.LayoutParams ia = new LinearLayout.LayoutParams(-1, -2);
+        ia.topMargin = dp(6);
+        ia.bottomMargin = dp(8);
+        bottom.addView(iconActions, ia);
+
+        iconSizeRow = row();
+        iconSizeLabel = text("", 12, colText, false);
+        iconSizeRow.addView(iconSizeLabel, new LinearLayout.LayoutParams(0, -2, 1));
+        SeekBar iconSlider = slider(520, clamp(prefs.getInt("icon_size", 260), 80, 600) - 80);
+        iconSizeRow.addView(iconSlider, new LinearLayout.LayoutParams(0, dp(40), 2));
+        iconSlider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar sb, int value, boolean fromUser) {
                 if (!fromUser) return;
-                speedPct = 50 + p;
-                preview.setAnimSpeedMultiplier(speedPct / 100f);
-                updateSpeedText();
+                prefs.edit().putInt("icon_size", 80 + value).apply();
+                updateGeometry();
             }
-            @Override public void onStartTrackingTouch(SeekBar s) {}
-            @Override public void onStopTrackingTouch(SeekBar s) { savePrefs(); }
+            @Override public void onStartTrackingTouch(SeekBar sb) {}
+            @Override public void onStopTrackingTouch(SeekBar sb) { PrefsHelper.mirror(MainActivity.this); }
         });
-        bottom.addView(speed, new LinearLayout.LayoutParams(-1, -2));
+        bottom.addView(iconSizeRow, new LinearLayout.LayoutParams(-1, -2));
+
+        LinearLayout.LayoutParams timingLp = new LinearLayout.LayoutParams(-1, -2);
+        timingLp.bottomMargin = dp(8);
+        bottom.addView(PreviewControls.createTimingSection(this, isRu(), preview), timingLp);
+
         TextView hint = text(tr("Совместите внутренний круг со сканером отпечатка", "Align the inner circle with the fingerprint sensor"), 11, colSub, false);
         hint.setGravity(Gravity.CENTER);
         bottom.addView(hint, new LinearLayout.LayoutParams(-1, -2));
@@ -308,6 +327,7 @@ public class MainActivity extends Activity {
             return insets;
         });
 
+        PreviewControls.polishPanels(this, root, top, bottom);
         setContentView(root);
         updateGeometry();
         updateSpeedText();
@@ -394,7 +414,12 @@ public class MainActivity extends Activity {
     }
 
     private void updateGeometry() {
-        preview.setGeometry(posX, posY, effectSize);
+        int iconSize = prefs.getInt("icon_size", 260);
+        preview.setGeometry(posX, posY, iconSize, effectSize);
+        if (iconSizeRow != null) {
+            iconSizeRow.setVisibility(prefs.getInt("icon_type", 0) == LiquidDropView.ICON_NONE ? View.GONE : View.VISIBLE);
+            iconSizeLabel.setText(tr("Размер значка: ", "Icon size: ") + iconSize + " px");
+        }
         ring.invalidate();
         sizeText.setText(effectSize + " px");
         xText.setText("X: " + posX);
@@ -402,13 +427,130 @@ public class MainActivity extends Activity {
     }
 
     private void updateSpeedText() {
-        speedText.setText(tr("Скорость: ", "Speed: ") + String.format(Locale.US, "%.2fx", speedPct / 100f));
+        speedText.setText(tr("Тип сканера", "Scanner type"));
     }
 
     private void updateScannerLabel(Button b) {
         boolean optical = prefs.getInt("scanner_type", TouchDetectorOverlayService.SCANNER_OPTICAL)
             == TouchDetectorOverlayService.SCANNER_OPTICAL;
         b.setText(optical ? tr("Сканер: оптика", "Scanner: optical") : tr("Сканер: ультразвук", "Scanner: ultrasonic"));
+    }
+
+    private static final int REQ_PICK_ICON = 102;
+    private PreviewControls previewControls;
+    private LinearLayout iconSizeRow;
+    private TextView iconSizeLabel;
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onBackPressed() {
+        if (previewControls != null && previewControls.exit()) return;
+        super.onBackPressed();
+    }
+
+    private void applyIconChange(SharedPreferences.Editor editor) {
+        editor.putLong("icon_updated_ms", System.currentTimeMillis()).apply();
+        PrefsHelper.mirror(this);
+        preview.loadIconFromPrefs(prefs);
+        updateGeometry();
+    }
+
+    private void showIconPickerDialog() {
+        final File existing = new File(getFilesDir(), "custom_fp_icon.gif");
+        IconCatalogDialog.showMenu(this, isRu(), existing.exists() && existing.length() > 0,
+            new IconCatalogDialog.Actions() {
+                @Override public void onPreset(int id) {
+                    applyIconChange(prefs.edit().putInt("icon_type", LiquidDropView.ICON_PRESET)
+                        .putInt("icon_preset_id", id));
+                }
+                @Override public void onImage() {
+                    Intent pick = new Intent(Intent.ACTION_GET_CONTENT);
+                    pick.addCategory(Intent.CATEGORY_OPENABLE);
+                    pick.setType("image/*");
+                    pick.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    startActivityForResult(Intent.createChooser(pick,
+                        tr("Выбери GIF или картинку", "Pick a GIF or image")), REQ_PICK_ICON);
+                }
+                @Override public void onCrop() { openIconCropper(existing); }
+                @Override public void onSymbol() {
+                    android.widget.EditText input = new android.widget.EditText(MainActivity.this);
+                    input.setText(prefs.getString("custom_symbol", "👻"));
+                    input.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
+                    input.setGravity(Gravity.CENTER);
+                    input.setSelection(input.getText().length());
+                    new AlertDialog.Builder(MainActivity.this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                        .setTitle(tr("Свой эмодзи / символ", "Custom emoji / symbol"))
+                        .setView(input)
+                        .setPositiveButton(tr("Применить", "Apply"), (d, w) -> {
+                            String value = input.getText().toString().trim();
+                            if (!value.isEmpty()) {
+                                applyIconChange(prefs.edit().putString("custom_symbol", value)
+                                    .putInt("icon_type", LiquidDropView.ICON_SYMBOL));
+                            }
+                        })
+                        .setNegativeButton(tr("Отмена", "Cancel"), null)
+                        .show();
+                }
+                @Override public void onNone() {
+                    applyIconChange(prefs.edit().putInt("icon_type", LiquidDropView.ICON_NONE));
+                }
+            });
+    }
+
+    private void openIconCropper(File file) {
+        IconCropDialog.show(this, file,
+            prefs.getFloat("icon_crop_scale", 1f),
+            prefs.getFloat("icon_crop_dx", 0f),
+            prefs.getFloat("icon_crop_dy", 0f),
+            isRu(), (scale, dx, dy) -> applyIconChange(prefs.edit()
+                .putInt("icon_type", LiquidDropView.ICON_GIF)
+                .putFloat("icon_crop_scale", scale)
+                .putFloat("icon_crop_dx", dx)
+                .putFloat("icon_crop_dy", dy)));
+    }
+
+    private void saveIconImage(Uri uri) {
+        if (bg.isShutdown()) return;
+        toast(tr("Загрузка значка...", "Loading icon..."));
+        bg.execute(() -> {
+            File tmp = new File(getFilesDir(), "custom_fp_icon.tmp");
+            File out = new File(getFilesDir(), "custom_fp_icon.gif");
+            try {
+                try (InputStream in = getContentResolver().openInputStream(uri);
+                     java.io.FileOutputStream fos = new java.io.FileOutputStream(tmp)) {
+                    if (in == null) throw new java.io.IOException("No input stream");
+                    byte[] buffer = new byte[16384];
+                    int n;
+                    long total = 0;
+                    while ((n = in.read(buffer)) != -1) {
+                        total += n;
+                        if (total > 30L * 1024L * 1024L) throw new java.io.IOException("File is too large");
+                        fos.write(buffer, 0, n);
+                    }
+                }
+                // Validate before replacing the previously saved icon.
+                ImageDecoder.decodeDrawable(ImageDecoder.createSource(tmp),
+                    (decoder, info, source) -> decoder.setTargetSize(1, 1));
+                java.nio.file.Files.move(tmp.toPath(), out.toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                // Keep a copy available to the lock screen before the first unlock after reboot.
+                File de = new File(createDeviceProtectedStorageContext().getFilesDir(), "custom_fp_icon.gif");
+                java.nio.file.Files.copy(out.toPath(), de.toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                ui.post(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    applyIconChange(prefs.edit().putInt("icon_type", LiquidDropView.ICON_GIF)
+                        .putFloat("icon_crop_scale", 1f)
+                        .putFloat("icon_crop_dx", 0f)
+                        .putFloat("icon_crop_dy", 0f));
+                    openIconCropper(out);
+                });
+            } catch (Throwable t) {
+                //noinspection ResultOfMethodCallIgnored
+                tmp.delete();
+                ui.post(() -> toast(tr("Не удалось открыть изображение", "Could not open image")));
+            }
+        });
     }
 
     private TextView catalogButton;
@@ -443,7 +585,7 @@ public class MainActivity extends Activity {
         prefs.edit()
             .putInt("pos_x", posX).putInt("pos_y", posY)
             .putInt("size", effectSize).putInt("effect_size", effectSize)
-            .putInt("anim_mode", animMode).putInt("anim_speed_pct", speedPct)
+            .putInt("anim_mode", animMode)
             .apply();
         PrefsHelper.mirror(this);
     }
@@ -548,6 +690,10 @@ public class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_PICK_ICON) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) saveIconImage(data.getData());
+            return;
+        }
         if (requestCode != REQ_PICK_WALLPAPER || resultCode != RESULT_OK || data == null || data.getData() == null) return;
         final Uri uri = data.getData();
         bg.execute(() -> {

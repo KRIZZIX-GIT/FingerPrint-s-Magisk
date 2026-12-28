@@ -72,6 +72,21 @@ public final class AnimationCatalog {
         list.add(new Entry(28, "Сканирование", "Scan", Category.CUSTOM, false));
         list.add(new Entry(29, "Дым", "Smoke", Category.CUSTOM, false));
         list.add(new Entry(30, "Минимализм", "Simple / Minimal", Category.CUSTOM, false));
+        list.add(new Entry(31, "MIUI Звёздный свет", "MIUI Starlight", Category.ROM, false));
+        list.add(new Entry(32, "HyperOS Неоновый пульс", "HyperOS Neon Pulse", Category.ROM, false));
+        list.add(new Entry(33, "OnePlus McLaren Варп", "OnePlus McLaren Warp", Category.ROM, false));
+        list.add(new Entry(34, "ColorOS Звёздный взрыв", "ColorOS Starburst", Category.ROM, false));
+        list.add(new Entry(35, "Realme Dart Charge", "Realme Dart Charge", Category.ROM, false));
+        list.add(new Entry(36, "OriginOS Рябь", "OriginOS Ripple", Category.ROM, false));
+        list.add(new Entry(37, "iQOO Monster Energy", "iQOO Monster Energy", Category.ROM, false));
+        list.add(new Entry(38, "HarmonyOS Ореол", "HarmonyOS Halo", Category.ROM, false));
+        list.add(new Entry(39, "MagicOS Призма", "MagicOS Prism Ring", Category.ROM, false));
+        list.add(new Entry(40, "One UI Призматическое сияние", "One UI Prism Glow", Category.ROM, false));
+        list.add(new Entry(41, "Nothing Glyph Кольцо", "Nothing Glyph Ring", Category.ROM, false));
+        list.add(new Entry(42, "Солнечное затмение", "Solar Eclipse", Category.FULLSCREEN, true));
+        list.add(new Entry(43, "Плазменный вихрь", "Plasma Vortex", Category.FULLSCREEN, true));
+        list.add(new Entry(44, "Кибер-дождь", "Cyber Matrix Rain", Category.FULLSCREEN, true));
+        list.add(new Entry(45, "Лепестки сакуры", "Sakura Petals", Category.CUSTOM, false));
         ENTRIES = Collections.unmodifiableList(list);
     }
 
