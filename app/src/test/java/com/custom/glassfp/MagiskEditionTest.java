@@ -203,7 +203,7 @@ public class MagiskEditionTest {
 
     @Test
     public void animationCatalogPreservesIdsAndFallbacks() {
-        for (int id = 0; id <= 45; id++) {
+        for (int id = 0; id <= 53; id++) {
             assertTrue(AnimationCatalog.contains(id));
             assertEquals(id, AnimationCatalog.findById(id).id);
             assertEquals(id >= 11, AnimationCatalog.isNewEffect(id));
@@ -219,7 +219,7 @@ public class MagiskEditionTest {
         assertEquals(8, LiquidDropView.MODE_EMOJI);
         assertEquals(9, LiquidDropView.MODE_SPRING);
         assertEquals(10, LiquidDropView.MODE_FROST);
-        for (int invalid : new int[]{-1, 46, Integer.MIN_VALUE, Integer.MAX_VALUE}) {
+        for (int invalid : new int[]{-1, 54, Integer.MIN_VALUE, Integer.MAX_VALUE}) {
             assertFalse(AnimationCatalog.contains(invalid));
             assertEquals(LiquidDropView.MODE_EMOJI, AnimationCatalog.findById(invalid).id);
             assertFalse(AnimationCatalog.isFullscreen(invalid));
@@ -230,22 +230,22 @@ public class MagiskEditionTest {
     @Test
     public void animationCatalogCategoriesAndFullscreenFlags() {
         for (AnimationCatalog.Entry e : AnimationCatalog.all()) {
-            boolean expected = e.id == 1 || (e.id >= 11 && e.id <= 16) || (e.id >= 42 && e.id <= 44);
+            boolean expected = e.id == 1 || (e.id >= 11 && e.id <= 16) || (e.id >= 42 && e.id <= 44) || (e.id >= 50 && e.id <= 53);
             assertEquals("Fullscreen flag for " + e.id, expected, e.fullscreen);
             assertEquals(expected, AnimationCatalog.isFullscreen(e.id));
             AnimationCatalog.Category category = expected ? AnimationCatalog.Category.FULLSCREEN
-                : ((e.id >= 17 && e.id <= 21) || (e.id >= 31 && e.id <= 41)) ? AnimationCatalog.Category.ROM
+                : ((e.id >= 17 && e.id <= 21) || (e.id >= 31 && e.id <= 41) || (e.id >= 46 && e.id <= 49)) ? AnimationCatalog.Category.ROM
                 : AnimationCatalog.Category.CUSTOM;
             assertEquals(category, e.category);
         }
-        assertEquals(10, AnimationCatalog.filter(AnimationCatalog.Category.FULLSCREEN).size());
-        assertEquals(16, AnimationCatalog.filter(AnimationCatalog.Category.ROM).size());
+        assertEquals(14, AnimationCatalog.filter(AnimationCatalog.Category.FULLSCREEN).size());
+        assertEquals(20, AnimationCatalog.filter(AnimationCatalog.Category.ROM).size());
         assertEquals(20, AnimationCatalog.filter(AnimationCatalog.Category.CUSTOM).size());
     }
 
     @Test
-    public void animationCatalogContainsAll46AndRomFamilies() {
-        assertEquals(46, AnimationCatalog.all().size());
+    public void animationCatalogContainsAll54AndRomFamilies() {
+        assertEquals(54, AnimationCatalog.all().size());
         java.util.Set<Integer> ids = new java.util.HashSet<>();
         for (AnimationCatalog.Entry e : AnimationCatalog.all()) {
             assertTrue(ids.add(e.id));
@@ -342,5 +342,28 @@ public class MagiskEditionTest {
         assertEquals(1, LiquidDropView.ICON_SYMBOL);
         assertEquals(2, LiquidDropView.ICON_GIF);
         assertEquals(3, LiquidDropView.ICON_PRESET);
+    }
+
+    @Test
+    public void newAnimationsAndIconsAreRegistered() {
+        String[] anims = {"Honor Magic Aurora", "ROG Tactical Pulse", "One UI Liquid Wave", "Pixel Material Bloom",
+            "Matrix Code Burst", "Golden Supernova", "Sakura Wind", "Chromatic Portal"};
+        for (int i = 0; i < anims.length; i++) {
+            assertEquals(anims[i], AnimationCatalog.findById(46 + i).en);
+            assertTrue(AnimationCatalog.isNewEffect(46 + i));
+        }
+        assertEquals(28, IconPresetCatalog.all().size());
+        for (int id = 0; id < 28; id++) assertEquals(id, IconPresetCatalog.findById(id).id);
+        String[] icons = {"Xiaomi Ultra Ring", "MIUI Classic", "OnePlus McLaren", "Nothing Dot Ring", "One UI Ultra",
+            "Pixel 10 Halo", "Honor MagicOS", "ROG Gaming HUD", "RedMagic Core", "Xperia Minimal",
+            "Touch ID Classic", "Cyber Hex", "Sakura Ring", "Atomic Orbit"};
+        for (int i = 0; i < icons.length; i++) assertEquals(icons[i], IconPresetCatalog.findById(14 + i).en);
+        int[] cats = new int[3];
+        for (IconPresetCatalog.Entry e : IconPresetCatalog.all()) cats[e.category]++;
+        assertEquals(15, cats[IconPresetCatalog.CAT_ROM]);
+        assertEquals(6, cats[IconPresetCatalog.CAT_GAMING]);
+        assertEquals(7, cats[IconPresetCatalog.CAT_ART]);
+        String src = ExtraAnimationShader.SOURCE;
+        for (int m = 11; m <= 53; m++) assertTrue("shader mode " + m, src.contains("m == " + m + ")"));
     }
 }

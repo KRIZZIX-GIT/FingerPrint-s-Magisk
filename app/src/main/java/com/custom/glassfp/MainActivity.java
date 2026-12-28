@@ -125,134 +125,77 @@ public class MainActivity extends Activity {
         ring = new RingView(this);
         root.addView(ring, new FrameLayout.LayoutParams(-1, -1));
 
-        LinearLayout top = card();
-        LinearLayout header = new LinearLayout(this);
-        header.setOrientation(LinearLayout.HORIZONTAL);
-        header.setGravity(Gravity.CENTER_VERTICAL);
+        // Единая компактная стеклянная карточка сверху; низ экрана свободен для живого превью
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.VERTICAL);
+        top.setPadding(dp(14), dp(12), dp(14), dp(14));
+        top.setBackground(HomeUi.glass(this, 28));
+        top.setClickable(true);
 
+        LinearLayout header = HomeUi.hrow(this);
         LinearLayout titles = new LinearLayout(this);
         titles.setOrientation(LinearLayout.VERTICAL);
-        titles.addView(text("Fingerprint's", 18, colText, true));
-        TextView author = text(tr("Автор и отзывы: @petrovskiytechh", "Author & feedback: @petrovskiytechh"), 11, colPrimary, true);
-        author.setOnClickListener(v -> {
-            try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(TG_URL))); }
-            catch (Throwable t) { toast("Telegram: @petrovskiytechh"); }
-        });
-        titles.addView(author);
-        titles.addView(text("fixed by KRIZZIX & GROK • Magisk Edition", 10, colSub, true));
-        statusBadge = text("", 10, colSub, false);
-        titles.addView(statusBadge);
+        TextView appTitle = text("Fingerprint's", 20, colText, true);
+        appTitle.setSingleLine(true);
+        titles.addView(appTitle);
+        statusBadge = text("", 11.5f, colSub, true);
+        statusBadge.setSingleLine(true);
+        statusBadge.setPadding(dp(8), dp(2), dp(8), dp(2));
+        LinearLayout.LayoutParams sbLp = new LinearLayout.LayoutParams(-2, -2);
+        sbLp.topMargin = dp(3);
+        titles.addView(statusBadge, sbLp);
         header.addView(titles, new LinearLayout.LayoutParams(0, -2, 1f));
 
-        Button gear = button("⚙", colSecondary, colOnSecondary);
-        gear.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
-        gear.setContentDescription(tr("Настройки", "Settings"));
-        gear.setOnClickListener(v -> showSettings());
         previewControls = new PreviewControls(this, isRu(), root, preview, bgView);
-        header.addView(previewControls.createEyeButton());
-        header.addView(gear, new LinearLayout.LayoutParams(dp(44), dp(44)));
-        top.addView(header);
+        TextView eye = HomeUi.squareButton(this, "👁", 19, tr("Полноэкранный предпросмотр", "Fullscreen preview"));
+        eye.setOnClickListener(v -> previewControls.enter());
+        header.addView(eye);
+        TextView lang = HomeUi.squareButton(this, isRu() ? "RU" : "EN", 13, tr("Язык", "Language"));
+        lang.setOnClickListener(v -> LanguagePickerHelper.showLanguageDialog(this, this::recreate));
+        LinearLayout.LayoutParams langLp = new LinearLayout.LayoutParams(dp(42), dp(42));
+        langLp.leftMargin = dp(8);
+        header.addView(lang, langLp);
+        TextView gear = HomeUi.squareButton(this, "⚙", 19, tr("Настройки", "Settings"));
+        gear.setOnClickListener(v -> showSettings());
+        LinearLayout.LayoutParams gearLp = new LinearLayout.LayoutParams(dp(42), dp(42));
+        gearLp.leftMargin = dp(8);
+        header.addView(gear, gearLp);
+        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(-1, -2);
+        hlp.bottomMargin = dp(12);
+        top.addView(header, hlp);
 
-        catalogButton = AnimationCatalogDialog.createCatalogButton(this, isRu());
-        AnimationCatalogDialog.updateCatalogButton(catalogButton, isRu(), animMode);
-        catalogButton.setOnClickListener(v -> openAnimationCatalog());
-        LinearLayout.LayoutParams catalogLp = new LinearLayout.LayoutParams(-1, -2);
-        catalogLp.topMargin = dp(10);
-        catalogLp.bottomMargin = dp(10);
-        top.addView(catalogButton, catalogLp);
+        TextView[] animSub = new TextView[1];
+        catalogButton = null;
+        LinearLayout animRow = HomeUi.heroRow(this, "✦",
+            tr("Каталог анимаций", "Animation Catalog") + " (" + AnimationCatalog.all().size() + ")", animSub);
+        animRow.setOnClickListener(v -> openAnimationCatalog());
+        catalogSubtitle = animSub[0];
+        top.addView(animRow, new LinearLayout.LayoutParams(-1, -2));
 
-        HorizontalScrollView chipScroll = new HorizontalScrollView(this);
-        chipScroll.setHorizontalScrollBarEnabled(false);
-        LinearLayout chipRow = new LinearLayout(this);
-        chipRow.setOrientation(LinearLayout.HORIZONTAL);
-        String[] names = {
-            tr("Совместная", "Combined"), tr("Во весь экран", "Full screen"), tr("Рябь воды", "Water ripple"),
-            tr("Кристалл", "Crystal"), tr("Огонь", "Fire"), tr("Ветер", "Wind"), tr("Гравитация", "Gravity"),
-            tr("Молния", "Lightning"), tr("Эмодзи 👻", "Emoji 👻"), tr("Пружина", "Spring"), tr("Иней", "Frost")
-        };
-        for (int i = 0; i < names.length; i++) {
-            final int mode = i;
-            TextView chip = text(names[i], 12, colText, true);
-            chip.setGravity(Gravity.CENTER);
-            chip.setPadding(dp(14), dp(7), dp(14), dp(7));
-            chip.setOnClickListener(v -> {
-                animMode = mode;
-                preview.setAnimMode(mode);
-                updateChips();
-                savePrefs();
-                preview.triggerDrop(null);
-            });
-            chips.add(chip);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, dp(34));
-            lp.rightMargin = dp(7);
-            chipRow.addView(chip, lp);
+        TextView[] iconSub = new TextView[1];
+        LinearLayout iconRow = HomeUi.heroRow(this, "◉", tr("Иконка отпечатка", "Fingerprint Icon"), iconSub);
+        iconRow.setOnClickListener(v -> showIconPickerDialog());
+        iconSubtitle = iconSub[0];
+        LinearLayout.LayoutParams irLp = new LinearLayout.LayoutParams(-1, -2);
+        irLp.topMargin = dp(8);
+        top.addView(iconRow, irLp);
+
+        LinearLayout tiles = HomeUi.hrow(this);
+        LinearLayout tilePos = HomeUi.tile(this, "⌖", tr("Позиция\nи размер", "Position\n& size"));
+        tilePos.setOnClickListener(v -> showPositionSheet());
+        LinearLayout tileSpeed = HomeUi.tile(this, "⚡", tr("Скорость\nи хвост", "Speed\n& tail"));
+        tileSpeed.setOnClickListener(v -> showSpeedSheet());
+        LinearLayout tileTools = HomeUi.tile(this, "🛠", tr("Инструменты", "Tools"));
+        tileTools.setOnClickListener(v -> showToolsSheet());
+        LinearLayout[] arr = {tilePos, tileSpeed, tileTools};
+        for (int i = 0; i < arr.length; i++) {
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, -1, 1f);
+            if (i > 0) tlp.leftMargin = dp(8);
+            tiles.addView(arr[i], tlp);
         }
-        chipScroll.addView(chipRow);
-        LinearLayout.LayoutParams csLp = new LinearLayout.LayoutParams(-1, -2);
-        csLp.topMargin = dp(10);
-        csLp.bottomMargin = dp(10);
-        top.addView(chipScroll, csLp);
-        updateChips();
-
-        LinearLayout sizeHeader = row();
-        sizeHeader.addView(text(tr("Размер эффекта", "Effect size"), 12, colText, false), new LinearLayout.LayoutParams(0, -2, 1f));
-        sizeHeader.addView(stepButton("−", d -> setSize(effectSize - d)), new LinearLayout.LayoutParams(dp(30), dp(26)));
-        sizeText = text("", 12, colPrimary, true);
-        sizeText.setGravity(Gravity.CENTER);
-        sizeText.setMinWidth(dp(62));
-        sizeHeader.addView(sizeText);
-        sizeHeader.addView(stepButton("+", d -> setSize(effectSize + d)), new LinearLayout.LayoutParams(dp(30), dp(26)));
-        top.addView(sizeHeader);
-
-        sizeSlider = slider(500, effectSize - 100);
-        sizeSlider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar s, int p, boolean fromUser) {
-                if (fromUser) setSize(100 + p);
-            }
-            @Override public void onStartTrackingTouch(SeekBar s) {}
-            @Override public void onStopTrackingTouch(SeekBar s) { savePrefs(); }
-        });
-        top.addView(sizeSlider, new LinearLayout.LayoutParams(-1, -2));
-
-        LinearLayout xy = row();
-        xy.setPadding(0, dp(4), 0, dp(8));
-        xy.addView(stepButton("−", d -> move(-d, 0)), new LinearLayout.LayoutParams(dp(30), dp(28)));
-        xText = text("", 11, colPrimary, true);
-        xText.setGravity(Gravity.CENTER);
-        xy.addView(xText, new LinearLayout.LayoutParams(0, -2, 1f));
-        xy.addView(stepButton("+", d -> move(d, 0)), new LinearLayout.LayoutParams(dp(30), dp(28)));
-
-        Button center = button("⌖", colSecondary, colOnSecondary);
-        center.setContentDescription(tr("Центр X", "Center X"));
-        center.setOnClickListener(v -> {
-            posX = centerX(WallpaperExtractor.screenSize(this)[0]);
-            updateGeometry();
-            savePrefs();
-        });
-        LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(dp(34), dp(28));
-        cLp.leftMargin = dp(8);
-        cLp.rightMargin = dp(8);
-        xy.addView(center, cLp);
-
-        xy.addView(stepButton("−", d -> move(0, -d)), new LinearLayout.LayoutParams(dp(30), dp(28)));
-        yText = text("", 11, colPrimary, true);
-        yText.setGravity(Gravity.CENTER);
-        xy.addView(yText, new LinearLayout.LayoutParams(0, -2, 1f));
-        xy.addView(stepButton("+", d -> move(0, d)), new LinearLayout.LayoutParams(dp(30), dp(28)));
-        top.addView(xy);
-
-        LinearLayout actions = row();
-        Button wall = button(tr("Обои", "Wallpaper"), colSecondary, colOnSecondary);
-        wall.setOnClickListener(v -> showWallpaperMenu());
-        Button test = button(tr("Тест анимации", "Test animation"), colPrimary, colOnPrimary);
-        test.setOnClickListener(v -> preview.triggerDrop(null));
-        LinearLayout.LayoutParams a1 = new LinearLayout.LayoutParams(0, dp(36), 1f);
-        a1.rightMargin = dp(4);
-        LinearLayout.LayoutParams a2 = new LinearLayout.LayoutParams(0, dp(36), 1f);
-        a2.leftMargin = dp(4);
-        actions.addView(wall, a1);
-        actions.addView(test, a2);
-        top.addView(actions);
+        LinearLayout.LayoutParams tilesLp = new LinearLayout.LayoutParams(-1, -2);
+        tilesLp.topMargin = dp(8);
+        top.addView(tiles, tilesLp);
 
         FrameLayout.LayoutParams topLp = new FrameLayout.LayoutParams(-1, -2, Gravity.TOP);
         topLp.leftMargin = dp(12);
@@ -260,77 +203,33 @@ public class MainActivity extends Activity {
         topLp.topMargin = dp(12);
         root.addView(top, topLp);
 
-        LinearLayout bottom = card();
-        LinearLayout speedRow = row();
-        speedText = text(tr("Тип сканера", "Scanner type"), 13, colText, true);
-        speedRow.addView(speedText, new LinearLayout.LayoutParams(0, -2, 1f));
-        Button scanner = button("", colSecondary, colOnSecondary);
-        updateScannerLabel(scanner);
-        scanner.setOnClickListener(v -> {
-            int cur = prefs.getInt("scanner_type", TouchDetectorOverlayService.SCANNER_OPTICAL);
-            int next = cur == TouchDetectorOverlayService.SCANNER_OPTICAL
-                ? TouchDetectorOverlayService.SCANNER_ULTRASONIC : TouchDetectorOverlayService.SCANNER_OPTICAL;
-            prefs.edit().putInt("scanner_type", next).apply();
-            PrefsHelper.mirror(this);
-            updateScannerLabel(scanner);
+        TextView testCta = HomeUi.pillButton(this, tr("▶  Тест анимации", "▶  Test animation"), true);
+        testCta.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        testCta.setOnClickListener(v -> {
+            PrefsHelper.applyTiming(this, preview);
+            preview.triggerDrop(null);
         });
-        speedRow.addView(scanner, new LinearLayout.LayoutParams(dp(150), dp(30)));
-        bottom.addView(speedRow);
-
-        LinearLayout iconActions = row();
-        Button iconButton = button(tr("Значок отпечатка", "Fingerprint Icon"), colSecondary, colOnSecondary);
-        iconButton.setOnClickListener(v -> showIconPickerDialog());
-        iconActions.addView(iconButton, new LinearLayout.LayoutParams(-1, dp(44)));
-        LinearLayout.LayoutParams ia = new LinearLayout.LayoutParams(-1, -2);
-        ia.topMargin = dp(6);
-        ia.bottomMargin = dp(8);
-        bottom.addView(iconActions, ia);
-
-        iconSizeRow = row();
-        iconSizeLabel = text("", 12, colText, false);
-        iconSizeRow.addView(iconSizeLabel, new LinearLayout.LayoutParams(0, -2, 1));
-        SeekBar iconSlider = slider(520, clamp(prefs.getInt("icon_size", 260), 80, 600) - 80);
-        iconSizeRow.addView(iconSlider, new LinearLayout.LayoutParams(0, dp(40), 2));
-        iconSlider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar sb, int value, boolean fromUser) {
-                if (!fromUser) return;
-                prefs.edit().putInt("icon_size", 80 + value).apply();
-                updateGeometry();
-            }
-            @Override public void onStartTrackingTouch(SeekBar sb) {}
-            @Override public void onStopTrackingTouch(SeekBar sb) { PrefsHelper.mirror(MainActivity.this); }
-        });
-        bottom.addView(iconSizeRow, new LinearLayout.LayoutParams(-1, -2));
-
-        LinearLayout.LayoutParams timingLp = new LinearLayout.LayoutParams(-1, -2);
-        timingLp.bottomMargin = dp(8);
-        bottom.addView(PreviewControls.createTimingSection(this, isRu(), preview), timingLp);
-
-        TextView hint = text(tr("Совместите внутренний круг со сканером отпечатка", "Align the inner circle with the fingerprint sensor"), 11, colSub, false);
-        hint.setGravity(Gravity.CENTER);
-        bottom.addView(hint, new LinearLayout.LayoutParams(-1, -2));
-
-        FrameLayout.LayoutParams botLp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
-        botLp.leftMargin = dp(12);
-        botLp.rightMargin = dp(12);
-        botLp.bottomMargin = dp(12);
-        root.addView(bottom, botLp);
+        FrameLayout.LayoutParams ctaLp = new FrameLayout.LayoutParams(-1, dp(54), Gravity.BOTTOM);
+        ctaLp.leftMargin = dp(16);
+        ctaLp.rightMargin = dp(16);
+        ctaLp.bottomMargin = dp(14);
+        root.addView(testCta, ctaLp);
 
         root.setOnApplyWindowInsetsListener((v, insets) -> {
             android.graphics.Insets in = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
             FrameLayout.LayoutParams t = (FrameLayout.LayoutParams) top.getLayoutParams();
             t.topMargin = in.top + dp(8);
             top.setLayoutParams(t);
-            FrameLayout.LayoutParams b = (FrameLayout.LayoutParams) bottom.getLayoutParams();
-            b.bottomMargin = in.bottom + dp(8);
-            bottom.setLayoutParams(b);
+            FrameLayout.LayoutParams b = (FrameLayout.LayoutParams) testCta.getLayoutParams();
+            b.bottomMargin = in.bottom + dp(14);
+            testCta.setLayoutParams(b);
             return insets;
         });
 
-        PreviewControls.polishPanels(this, root, top, bottom);
         setContentView(root);
         updateGeometry();
         updateSpeedText();
+        refreshHomeSummaries();
     }
 
     private class RingView extends View {
@@ -409,7 +308,7 @@ public class MainActivity extends Activity {
 
     private void setSize(int v) {
         effectSize = clamp(v, 100, 600);
-        sizeSlider.setProgress(effectSize - 100);
+        if (sizeSlider != null) sizeSlider.setProgress(effectSize - 100);
         updateGeometry();
     }
 
@@ -421,13 +320,14 @@ public class MainActivity extends Activity {
             iconSizeLabel.setText(tr("Размер значка: ", "Icon size: ") + iconSize + " px");
         }
         ring.invalidate();
-        sizeText.setText(effectSize + " px");
-        xText.setText("X: " + posX);
-        yText.setText("Y: " + posY);
+        if (sizeText != null) sizeText.setText(effectSize + " px");
+        if (xText != null) xText.setText("X: " + posX);
+        if (yText != null) yText.setText("Y: " + posY);
+        refreshHomeSummaries();
     }
 
     private void updateSpeedText() {
-        speedText.setText(tr("Тип сканера", "Scanner type"));
+        if (speedText != null) speedText.setText(tr("Тип сканера", "Scanner type"));
     }
 
     private void updateScannerLabel(Button b) {
@@ -453,6 +353,7 @@ public class MainActivity extends Activity {
         PrefsHelper.mirror(this);
         preview.loadIconFromPrefs(prefs);
         updateGeometry();
+        refreshHomeSummaries();
     }
 
     private void showIconPickerDialog() {
@@ -573,7 +474,8 @@ public class MainActivity extends Activity {
     }
 
     private void updateChips() {
-        AnimationCatalogDialog.updateCatalogButton(catalogButton, isRu(), animMode);
+        refreshHomeSummaries();
+        if (catalogButton == null) return;
         for (int i = 0; i < chips.size(); i++) {
             boolean sel = i == animMode;
             chips.get(i).setBackground(rounded(sel ? colPrimary : colSecondary, dp(17)));
@@ -627,6 +529,345 @@ public class MainActivity extends Activity {
             return false;
         });
         return b;
+    }
+
+
+    // ==================== Compact home summaries & popup sheets ====================
+
+    private TextView catalogSubtitle;
+    private TextView iconSubtitle;
+    private HomeUi.Sheet positionSheet;
+    private Runnable positionRefresh;
+
+    private String iconStateText() {
+        int type = prefs.getInt("icon_type", LiquidDropView.ICON_NONE);
+        if (type == LiquidDropView.ICON_PRESET) {
+            IconPresetCatalog.Entry e = IconPresetCatalog.findById(prefs.getInt("icon_preset_id", 0));
+            return e.title(isRu()) + "  ·  " + tr("Каталог", "Catalog");
+        }
+        if (type == LiquidDropView.ICON_GIF) return tr("Своя картинка / GIF", "Custom image / GIF");
+        if (type == LiquidDropView.ICON_SYMBOL) {
+            String sym = prefs.getString("custom_symbol", "");
+            return tr("Эмодзи / символ ", "Emoji / symbol ") + (sym == null ? "" : sym);
+        }
+        return tr("Выкл · стоковый вид", "Off · stock look");
+    }
+
+    private void refreshHomeSummaries() {
+        if (catalogSubtitle != null) {
+            AnimationCatalog.Entry e = AnimationCatalog.findById(animMode);
+            catalogSubtitle.setText(e.title(isRu()) + "   ·   " + e.category.title(isRu()));
+        }
+        if (iconSubtitle != null) iconSubtitle.setText(iconStateText());
+        if (positionRefresh != null && positionSheet != null && positionSheet.dialog.isShowing()) {
+            positionRefresh.run();
+        }
+    }
+
+    private SeekBar sheetSlider(int max, int progress) {
+        return slider(max, progress);
+    }
+
+    private void showPositionSheet() {
+        final HomeUi.Sheet sheet = new HomeUi.Sheet(this, tr("⌖  Позиция и размер", "⌖  Position & size"), tr("Закрыть", "Close"));
+        positionSheet = sheet;
+
+        LinearLayout iconHeader = HomeUi.hrow(this);
+        iconHeader.addView(text(tr("Размер значка / GIF", "Icon / GIF size"), 13, colText, false), new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView iconVal = text("", 13, colPrimary, true);
+        iconHeader.addView(iconVal);
+        sheet.add(iconHeader, 4);
+        LinearLayout iconRow = HomeUi.hrow(this);
+        TextView iconMinus = HomeUi.stepButton(this, "−");
+        TextView iconPlus = HomeUi.stepButton(this, "+");
+        SeekBar iconSlider = sheetSlider(520, clamp(prefs.getInt("icon_size", 260), 80, 600) - 80);
+        iconRow.addView(iconMinus, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        iconRow.addView(iconSlider, new LinearLayout.LayoutParams(0, dp(40), 1f));
+        iconRow.addView(iconPlus, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        sheet.add(iconRow, 2);
+
+        sheet.add(sectionLabelTop(tr("Положение · можно перетащить значок пальцем", "Position · you can also drag the icon")), 10);
+        LinearLayout xy = HomeUi.hrow(this);
+        TextView xMinus = HomeUi.stepButton(this, "−");
+        TextView xVal = text("", 13, colPrimary, true);
+        xVal.setGravity(Gravity.CENTER);
+        TextView xPlus = HomeUi.stepButton(this, "+");
+        TextView center = HomeUi.stepButton(this, "⌖");
+        center.setContentDescription(tr("Центр X", "Center X"));
+        TextView yMinus = HomeUi.stepButton(this, "−");
+        TextView yVal = text("", 13, colPrimary, true);
+        yVal.setGravity(Gravity.CENTER);
+        TextView yPlus = HomeUi.stepButton(this, "+");
+        int st = dp(38);
+        xy.addView(xMinus, new LinearLayout.LayoutParams(st, st));
+        xy.addView(xVal, new LinearLayout.LayoutParams(0, -2, 1f));
+        xy.addView(xPlus, new LinearLayout.LayoutParams(st, st));
+        LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(dp(42), st);
+        cLp.leftMargin = dp(6);
+        cLp.rightMargin = dp(6);
+        xy.addView(center, cLp);
+        xy.addView(yMinus, new LinearLayout.LayoutParams(st, st));
+        xy.addView(yVal, new LinearLayout.LayoutParams(0, -2, 1f));
+        xy.addView(yPlus, new LinearLayout.LayoutParams(st, st));
+        sheet.add(xy);
+
+        LinearLayout effHeader = HomeUi.hrow(this);
+        effHeader.addView(text(tr("Размер эффекта", "Effect size"), 13, colText, false), new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView effVal = text("", 13, colPrimary, true);
+        effHeader.addView(effVal);
+        sheet.add(effHeader, 10);
+        LinearLayout effRow = HomeUi.hrow(this);
+        TextView effMinus = HomeUi.stepButton(this, "−");
+        TextView effPlus = HomeUi.stepButton(this, "+");
+        SeekBar effSlider = sheetSlider(500, effectSize - 100);
+        effRow.addView(effMinus, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        effRow.addView(effSlider, new LinearLayout.LayoutParams(0, dp(40), 1f));
+        effRow.addView(effPlus, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        sheet.add(effRow, 2);
+
+        final boolean[] syncing = {false};
+        Runnable refresh = () -> {
+            syncing[0] = true;
+            int iconSize = clamp(prefs.getInt("icon_size", 260), 80, 600);
+            iconVal.setText(iconSize + " px");
+            effVal.setText(effectSize + " px");
+            xVal.setText("X: " + posX);
+            yVal.setText("Y: " + posY);
+            iconSlider.setProgress(iconSize - 80);
+            effSlider.setProgress(clamp(effectSize - 100, 0, 500));
+            syncing[0] = false;
+        };
+        positionRefresh = refresh;
+
+        iconSlider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar s, int p, boolean fromUser) {
+                if (!fromUser || syncing[0]) return;
+                prefs.edit().putInt("icon_size", 80 + p).apply();
+                iconVal.setText((80 + p) + " px");
+                updateGeometry();
+            }
+            @Override public void onStartTrackingTouch(SeekBar s) {}
+            @Override public void onStopTrackingTouch(SeekBar s) { PrefsHelper.mirror(MainActivity.this); }
+        });
+        effSlider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar s, int p, boolean fromUser) {
+                if (!fromUser || syncing[0]) return;
+                setSize(100 + p);
+            }
+            @Override public void onStartTrackingTouch(SeekBar s) {}
+            @Override public void onStopTrackingTouch(SeekBar s) { savePrefs(); }
+        });
+        Step iconStep = d -> {
+            int v = clamp(prefs.getInt("icon_size", 260) + d, 80, 600);
+            prefs.edit().putInt("icon_size", v).apply();
+            updateGeometry();
+            refresh.run();
+        };
+        holdRepeat(iconMinus, d -> iconStep.apply(-d));
+        holdRepeat(iconPlus, iconStep);
+        holdRepeat(effMinus, d -> { setSize(effectSize - d); refresh.run(); });
+        holdRepeat(effPlus, d -> { setSize(effectSize + d); refresh.run(); });
+        holdRepeat(xMinus, d -> { move(-d, 0); refresh.run(); });
+        holdRepeat(xPlus, d -> { move(d, 0); refresh.run(); });
+        holdRepeat(yMinus, d -> { move(0, -d); refresh.run(); });
+        holdRepeat(yPlus, d -> { move(0, d); refresh.run(); });
+        center.setOnClickListener(v -> {
+            posX = centerX(WallpaperExtractor.screenSize(this)[0]);
+            updateGeometry();
+            refresh.run();
+            savePrefs();
+        });
+
+        sheet.add(footerButtons(sheet), 12);
+        sheet.dialog.setOnDismissListener(d -> {
+            savePrefs();
+            positionRefresh = null;
+            positionSheet = null;
+        });
+        refresh.run();
+        sheet.show(0.0f);
+    }
+
+    private TextView sectionLabelTop(String s) {
+        return HomeUi.sectionLabel(this, s);
+    }
+
+    private void holdRepeat(View btn, Step step) {
+        final boolean[] holding = {false};
+        final int[] ticks = {0};
+        final Runnable repeat = new Runnable() {
+            @Override public void run() {
+                if (!holding[0]) return;
+                ticks[0]++;
+                step.apply(ticks[0] > 30 ? 6 : ticks[0] > 12 ? 3 : 1);
+                ui.postDelayed(this, 45L);
+            }
+        };
+        btn.setOnTouchListener((v, ev) -> {
+            switch (ev.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    v.setPressed(true);
+                    holding[0] = true;
+                    ticks[0] = 0;
+                    step.apply(1);
+                    ui.removeCallbacks(repeat);
+                    ui.postDelayed(repeat, 350L);
+                    return true;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    v.setPressed(false);
+                    if (holding[0]) {
+                        holding[0] = false;
+                        ui.removeCallbacks(repeat);
+                        savePrefs();
+                    }
+                    return true;
+            }
+            return false;
+        });
+    }
+
+    private LinearLayout footerButtons(HomeUi.Sheet sheet) {
+        LinearLayout footer = HomeUi.hrow(this);
+        TextView test = HomeUi.pillButton(this, tr("▶ Тест", "▶ Test"), false);
+        test.setOnClickListener(v -> {
+            PrefsHelper.applyTiming(this, preview);
+            preview.triggerDrop(null);
+        });
+        TextView done = HomeUi.pillButton(this, tr("Готово", "Done"), true);
+        done.setOnClickListener(v -> sheet.dialog.dismiss());
+        LinearLayout.LayoutParams f1 = new LinearLayout.LayoutParams(0, dp(46), 1f);
+        f1.rightMargin = dp(8);
+        footer.addView(test, f1);
+        footer.addView(done, new LinearLayout.LayoutParams(0, dp(46), 1.4f));
+        return footer;
+    }
+
+    private void showSpeedSheet() {
+        final HomeUi.Sheet sheet = new HomeUi.Sheet(this, tr("⚡  Скорость и хвост", "⚡  Speed & tail"), tr("Закрыть", "Close"));
+        View timing = PreviewControls.createTimingSection(this, isRu(), preview);
+        if (timing instanceof android.view.ViewGroup) {
+            android.view.ViewGroup g = (android.view.ViewGroup) timing;
+            if (g.getChildCount() > 0) g.getChildAt(0).performClick();
+        }
+        sheet.add(timing, 4);
+        sheet.add(footerButtons(sheet), 12);
+        sheet.show(0.12f);
+    }
+
+    private TextView sheetAction(String label, Runnable action, HomeUi.Sheet sheet) {
+        TextView b = HomeUi.pillButton(this, label, false);
+        b.setGravity(Gravity.CENTER_VERTICAL);
+        b.setPadding(dp(16), 0, dp(16), 0);
+        b.setOnClickListener(v -> {
+            sheet.dialog.dismiss();
+            action.run();
+        });
+        return b;
+    }
+
+    private void showToolsSheet() {
+        final HomeUi.Sheet sheet = new HomeUi.Sheet(this, tr("🛠  Инструменты", "🛠  Tools"), tr("Закрыть", "Close"));
+        sheet.add(HomeUi.sectionLabel(this, tr("Тип сканера", "Scanner type")), 4);
+        LinearLayout scannerRow = HomeUi.hrow(this);
+        TextView ult = HomeUi.pillButton(this, "", false);
+        TextView opt = HomeUi.pillButton(this, "", false);
+        Runnable paintScanner = () -> {
+            boolean optical = prefs.getInt("scanner_type", TouchDetectorOverlayService.SCANNER_OPTICAL)
+                == TouchDetectorOverlayService.SCANNER_OPTICAL;
+            ult.setText(!optical ? tr("✓ Ультразвук", "✓ Ultrasonic") : tr("Ультразвук", "Ultrasonic"));
+            opt.setText(optical ? tr("✓ Оптика", "✓ Optical") : tr("Оптика", "Optical"));
+            ult.setBackground(HomeUi.ripple(this, !optical ? HomeUi.ACCENT : HomeUi.TILE, 22, HomeUi.TILE_STROKE, 1));
+            opt.setBackground(HomeUi.ripple(this, optical ? HomeUi.ACCENT : HomeUi.TILE, 22, HomeUi.TILE_STROKE, 1));
+            ult.setTextColor(!optical ? HomeUi.ON_ACCENT : HomeUi.TEXT);
+            opt.setTextColor(optical ? HomeUi.ON_ACCENT : HomeUi.TEXT);
+        };
+        ult.setOnClickListener(v -> {
+            prefs.edit().putInt("scanner_type", TouchDetectorOverlayService.SCANNER_ULTRASONIC).apply();
+            PrefsHelper.mirror(this);
+            paintScanner.run();
+        });
+        opt.setOnClickListener(v -> {
+            prefs.edit().putInt("scanner_type", TouchDetectorOverlayService.SCANNER_OPTICAL).apply();
+            PrefsHelper.mirror(this);
+            paintScanner.run();
+        });
+        paintScanner.run();
+        LinearLayout.LayoutParams s1 = new LinearLayout.LayoutParams(0, dp(46), 1f);
+        s1.rightMargin = dp(8);
+        scannerRow.addView(ult, s1);
+        scannerRow.addView(opt, new LinearLayout.LayoutParams(0, dp(46), 1f));
+        sheet.add(scannerRow);
+
+        sheet.add(HomeUi.sectionLabel(this, tr("Триггер анимации", "Animation trigger")), 10);
+        LinearLayout trigRow = HomeUi.hrow(this);
+        TextView udfps = HomeUi.pillButton(this, "", false);
+        TextView hybrid = HomeUi.pillButton(this, "", false);
+        Runnable paintTrig = () -> {
+            boolean hy = PrefsHelper.triggerMode(prefs) == PrefsHelper.TRIGGER_HYBRID;
+            udfps.setText(!hy ? tr("✓ UDFPS", "✓ UDFPS") : "UDFPS");
+            hybrid.setText(hy ? tr("✓ Гибрид", "✓ Hybrid") : tr("Гибрид", "Hybrid"));
+            udfps.setBackground(HomeUi.ripple(this, !hy ? HomeUi.ACCENT : HomeUi.TILE, 22, HomeUi.TILE_STROKE, 1));
+            hybrid.setBackground(HomeUi.ripple(this, hy ? HomeUi.ACCENT : HomeUi.TILE, 22, HomeUi.TILE_STROKE, 1));
+            udfps.setTextColor(!hy ? HomeUi.ON_ACCENT : HomeUi.TEXT);
+            hybrid.setTextColor(hy ? HomeUi.ON_ACCENT : HomeUi.TEXT);
+        };
+        udfps.setOnClickListener(v -> {
+            prefs.edit().putInt(PrefsHelper.PREF_TRIGGER_MODE, PrefsHelper.TRIGGER_UDFPS_ONLY).apply();
+            PrefsHelper.mirror(this);
+            sendCommand(TouchDetectorOverlayService.ACTION_RELOAD_MONITOR);
+            paintTrig.run();
+        });
+        hybrid.setOnClickListener(v -> {
+            prefs.edit().putInt(PrefsHelper.PREF_TRIGGER_MODE, PrefsHelper.TRIGGER_HYBRID).apply();
+            PrefsHelper.mirror(this);
+            sendCommand(TouchDetectorOverlayService.ACTION_RELOAD_MONITOR);
+            paintTrig.run();
+        });
+        paintTrig.run();
+        LinearLayout.LayoutParams t1 = new LinearLayout.LayoutParams(0, dp(46), 1f);
+        t1.rightMargin = dp(8);
+        trigRow.addView(udfps, t1);
+        trigRow.addView(hybrid, new LinearLayout.LayoutParams(0, dp(46), 1f));
+        sheet.add(trigRow);
+
+        sheet.add(sheetAction(tr("🖼  Обои", "🖼  Wallpaper"), this::showWallpaperMenu, sheet), 10);
+        sheet.add(sheetAction(tr("📖  Инструкция", "📖  Guide"), this::showInstructionDialog, sheet), 8);
+        TextView done = HomeUi.pillButton(this, tr("Готово", "Done"), false);
+        done.setOnClickListener(v -> sheet.dialog.dismiss());
+        sheet.add(done, 12);
+        sheet.dialog.setOnDismissListener(d -> refreshHomeSummaries());
+        sheet.show(0.15f);
+    }
+
+    private void showInstructionDialog() {
+        String[][] steps = isRu() ? new String[][] {
+            {"1. Модуль включает всё сам", "После установки ZIP в Magisk и перезагрузки модуль автоматически включает службу спец. возможностей и нужные разрешения. Вручную ничего включать не нужно."},
+            {"2. Анимация и умная иконка", "Выберите анимацию в «Каталоге анимаций», а значок — в «Иконка отпечатка». Умная иконка по умолчанию выключена; если выбрать значок, он прячется за 0 мс до засветки оптического сканера и возвращается при неудачной попытке."},
+            {"3. Настройте скорость и позицию", "«Скорость и хвост» — общая скорость и завершение анимации. «Позиция и размер» — размер значка, положение X/Y и размер эффекта. Значок можно перетащить пальцем."},
+            {"4. Проверьте", "Нажмите «▶ Тест анимации» или откройте полноэкранный предпросмотр 👁 и коснитесь экрана. Затем заблокируйте телефон и приложите палец к сканеру."}
+        } : new String[][] {
+            {"1. The module sets everything up", "After flashing the ZIP in Magisk and rebooting, the module automatically enables the accessibility service and required permissions. No manual setup is needed."},
+            {"2. Animation & smart icon", "Pick an animation in 'Animation Catalog' and an icon in 'Fingerprint Icon'. The smart icon is off by default; once you choose an icon, it hides 0 ms before the optical scanner lights up and returns after a failed attempt."},
+            {"3. Tune speed & position", "'Speed & tail' controls global speed and the animation ending. 'Position & size' controls icon size, X/Y position and effect size. You can also drag the icon."},
+            {"4. Test", "Tap '▶ Test animation' or open the fullscreen preview 👁 and touch the screen. Then lock the phone and touch the fingerprint scanner."}
+        };
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.setPadding(dp(20), dp(8), dp(20), dp(4));
+        for (String[] step : steps) {
+            list.addView(text(step[0], 15, colPrimary, true));
+            TextView d = text(step[1], 13, colSub, false);
+            d.setPadding(0, dp(2), 0, dp(10));
+            list.addView(d);
+        }
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(list);
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle(tr("📖 Инструкция по настройке", "📖 Setup guide"))
+            .setView(scroll)
+            .setPositiveButton(tr("Всё понятно", "Got it"), null)
+            .show();
     }
 
     // ---------- Wallpaper ----------
@@ -854,9 +1095,49 @@ public class MainActivity extends Activity {
                     dlg.dismiss();
                     showWelcome();
                 });
+                addSetting(box, tr("📖 Инструкция", "📖 Guide"), () -> {
+                    dlg.dismiss();
+                    showInstructionDialog();
+                });
+                box.addView(createCreditsFooter(), new LinearLayout.LayoutParams(-1, -2));
                 dlg.show();
             });
         });
+    }
+
+    /** Attribution moved out of the main header into Settings → About. */
+    private LinearLayout createCreditsFooter() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER_HORIZONTAL);
+        box.setPadding(dp(4), dp(8), dp(4), dp(4));
+        View divider = new View(this);
+        divider.setBackgroundColor(0x44FFFFFF);
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(-1, Math.max(1, dp(1)));
+        dlp.bottomMargin = dp(10);
+        box.addView(divider, dlp);
+        TextView about = text(tr("О приложении", "About"), 11, colSub, false);
+        about.setGravity(Gravity.CENTER);
+        box.addView(about);
+        TextView tg = text(tr("Автор и отзывы: @petrovskiytechh", "Author & feedback: @petrovskiytechh"), 13, colPrimary, true);
+        tg.setGravity(Gravity.CENTER);
+        tg.setPadding(0, dp(4), 0, dp(4));
+        tg.setOnClickListener(v -> {
+            try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(TG_URL))); }
+            catch (Throwable t) { toast("Telegram: @petrovskiytechh"); }
+        });
+        box.addView(tg);
+        TextView fixed = text("fixed by KRIZZIX & GROK • Magisk Edition", 11, colSub, false);
+        fixed.setGravity(Gravity.CENTER);
+        box.addView(fixed);
+        String ver = "";
+        try { ver = getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Throwable ignored) {}
+        TextView dev = text(DeviceCompatProfile.detect().displayName() + " • Android " + android.os.Build.VERSION.RELEASE
+            + " • v" + ver, 11, colSub, false);
+        dev.setGravity(Gravity.CENTER);
+        dev.setPadding(0, dp(2), 0, 0);
+        box.addView(dev);
+        return box;
     }
 
     private void addSetting(LinearLayout box, String label, Runnable action) {
@@ -907,8 +1188,10 @@ public class MainActivity extends Activity {
 
     private void updateStatusBadge() {
         if (statusBadge == null) return;
-        statusBadge.setText(DeviceCompatProfile.detect().displayName() + " • Android " + android.os.Build.VERSION.RELEASE
-            + " • " + (TouchDetectorOverlayService.isConnected() ? tr("активно", "active") : tr("служба не запущена", "service stopped")));
+        boolean active = TouchDetectorOverlayService.isConnected();
+        statusBadge.setText(active ? tr("● Активна", "● Active") : tr("● Выкл", "● Off"));
+        statusBadge.setTextColor(active ? 0xFFA6F7BD : 0xFFFFB4AB);
+        statusBadge.setBackground(HomeUi.shape(this, active ? 0xFF1B3B28 : 0xFF411D1B, 10, 0, 0));
     }
 
     @Override protected void onResume() {

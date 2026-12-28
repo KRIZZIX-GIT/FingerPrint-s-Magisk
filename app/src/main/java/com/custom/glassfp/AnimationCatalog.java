@@ -87,6 +87,14 @@ public final class AnimationCatalog {
         list.add(new Entry(43, "Плазменный вихрь", "Plasma Vortex", Category.FULLSCREEN, true));
         list.add(new Entry(44, "Кибер-дождь", "Cyber Matrix Rain", Category.FULLSCREEN, true));
         list.add(new Entry(45, "Лепестки сакуры", "Sakura Petals", Category.CUSTOM, false));
+        list.add(new Entry(46, "Honor Magic Аврора", "Honor Magic Aurora", Category.ROM, false));
+        list.add(new Entry(47, "ROG Тактический пульс", "ROG Tactical Pulse", Category.ROM, false));
+        list.add(new Entry(48, "One UI Жидкая волна", "One UI Liquid Wave", Category.ROM, false));
+        list.add(new Entry(49, "Pixel Material Цветение", "Pixel Material Bloom", Category.ROM, false));
+        list.add(new Entry(50, "Матрица: взрыв кода", "Matrix Code Burst", Category.FULLSCREEN, true));
+        list.add(new Entry(51, "Золотая сверхновая", "Golden Supernova", Category.FULLSCREEN, true));
+        list.add(new Entry(52, "Ветер сакуры", "Sakura Wind", Category.FULLSCREEN, true));
+        list.add(new Entry(53, "Хроматический портал", "Chromatic Portal", Category.FULLSCREEN, true));
         ENTRIES = Collections.unmodifiableList(list);
     }
 
