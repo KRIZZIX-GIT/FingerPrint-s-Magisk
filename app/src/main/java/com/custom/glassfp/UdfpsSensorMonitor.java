@@ -201,6 +201,9 @@ public final class UdfpsSensorMonitor {
     }
 
     private void runLoop() {
+        try {
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DISPLAY);
+        } catch (Throwable ignored) {}
         int failures = 0;
         final Debouncer debouncer = new Debouncer();
         while (running && failures <= 4) {

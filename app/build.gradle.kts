@@ -10,19 +10,34 @@ android {
         applicationId = "com.custom.glassfp"
         minSdk = 34
         targetSdk = 34
-        versionCode = 290
-        versionName = "2.9-magisk"
+        versionCode = 300
+        versionName = "3.0-magisk"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    buildFeatures {
+        buildConfig = true
+    }
+
     buildTypes {
+        debug {
+            buildConfigField("boolean", "DEBUG_PERF", "true")
+        }
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("debug")
+            buildConfigField("boolean", "DEBUG_PERF", "false")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+        }
+        create("perf") {
+            initWith(getByName("release"))
+            signingConfig = signingConfigs.getByName("debug")
+            buildConfigField("boolean", "DEBUG_PERF", "true")
+            matchingFallbacks += listOf("release")
         }
     }
     compileOptions {

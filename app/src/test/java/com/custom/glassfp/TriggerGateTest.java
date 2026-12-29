@@ -75,4 +75,13 @@ public class TriggerGateTest {
         g.reset();
         assertTrue(g.onSignal("outside-touch", 1_100L));
     }
+
+    @Test public void unlockTransitionDedupesDuplicateUnlockWithin350ms() {
+        TriggerGate g = new TriggerGate();
+        assertEquals(350L, TriggerGate.UNLOCK_DEDUPE_MS);
+        assertTrue(g.onUnlockTransition("display", 1000L, false));
+        assertFalse(g.onUnlockTransition("user-present", 1100L, false));
+        assertFalse(g.onUnlockTransition("a11y", 1349L, false));
+        assertTrue(g.onUnlockTransition("later-unlock", 1350L, false));
+    }
 }

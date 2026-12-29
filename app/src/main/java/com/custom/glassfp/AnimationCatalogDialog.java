@@ -44,13 +44,14 @@ public final class AnimationCatalogDialog {
     private static final String TAG = "GlassFP-Catalog";
     private static final int ACCENT = 0xFFB8D4FF;
     static final float FROZEN_PROGRESS = 0.45f;
-    private static final long SLOW_FRAME_MS = 66L;   // ~15 fps for non-selected cards
-    private static final long LIVE_FRAME_MS = 16L;   // selected card
+    private static final long SLOW_FRAME_MS = 85L;   // ~12 fps for non-selected cards (budget-GPU friendly)
+    private static final long LIVE_FRAME_MS = 33L;   // ~30 fps selected card
     private static final long LOOP_MS = 1800L;
 
     private final Activity activity;
     private final boolean ru;
     private final Bitmap wallpaper;
+    private final boolean ownsWallpaper;
     private final OnSelect listener;
     private final Dialog dialog;
     private final List<TextView> filters = new ArrayList<>();
@@ -80,7 +81,9 @@ public final class AnimationCatalogDialog {
         this.activity = activity;
         this.ru = russian;
         this.selected = AnimationCatalog.findById(selected).id;
-        this.wallpaper = wallpaper;
+        Bitmap scaled = downscaleWallpaper(wallpaper);
+        this.wallpaper = scaled != null ? scaled : wallpaper;
+        this.ownsWallpaper = (scaled != null && scaled != wallpaper);
         this.listener = listener;
         SharedPreferences prefs = PrefsHelper.getPrefs(activity);
         this.emojiTrail = prefs.getInt("emoji_trail", LiquidDropView.EMOJI_TRAIL_FAN);
@@ -212,11 +215,32 @@ public final class AnimationCatalogDialog {
         dialog.setOnDismissListener(d -> {
             ticking = false;
             Choreographer.getInstance().removeFrameCallback(frameCallback);
+            if (ownsWallpaper && wallpaper != null && !wallpaper.isRecycled()) {
+                try { wallpaper.recycle(); } catch (Throwable ignored) {}
+            }
         });
+    }
+
+    private static Bitmap downscaleWallpaper(Bitmap src) {
+        if (src == null || src.isRecycled()) return null;
+        int w = src.getWidth();
+        int h = src.getHeight();
+        int maxSide = 192;
+        if (w <= maxSide && h <= maxSide) return src;
+        try {
+            float scale = Math.min((float) maxSide / w, (float) maxSide / h);
+            int nw = Math.max(16, Math.round(w * scale));
+            int nh = Math.max(16, Math.round(h * scale));
+            return Bitmap.createScaledBitmap(src, nw, nh, true);
+        } catch (Throwable t) {
+            Log.w(TAG, "downscaleWallpaper failed: " + t);
+            return null;
+        }
     }
 
     private void tick() {
         if (grid == null) return;
+        try {
         long now = SystemClock.uptimeMillis();
         boolean slow = !scrolling && now - lastSlowTick >= SLOW_FRAME_MS;
         boolean live = now - lastLiveTick >= LIVE_FRAME_MS;
@@ -240,6 +264,9 @@ public final class AnimationCatalogDialog {
         if (!firstFrameLogged) {
             firstFrameLogged = true;
             Log.i(TAG, "animation catalog first animated frame after " + (now - openStartMs) + " ms");
+        }
+        } catch (Throwable t) {
+            Log.w(TAG, "catalog tick error: " + t);
         }
     }
 

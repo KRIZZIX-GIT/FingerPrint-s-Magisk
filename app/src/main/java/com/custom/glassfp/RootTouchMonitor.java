@@ -260,9 +260,14 @@ public class RootTouchMonitor {
     private volatile boolean running = false;
     private volatile Process activeProcess = null;
     private Thread workerThread = null;
-    private volatile TouchDeviceInfo cachedDevice = null;
+    private static volatile TouchDeviceInfo sharedCachedDevice = null;
+    private volatile TouchDeviceInfo cachedDevice = sharedCachedDevice;
     private volatile int catPid = -1;
     private final int eventSize = nativeEventSize();
+    private int cachedScreenW = 0;
+    private int cachedScreenH = 0;
+    private int cachedRotation = Surface.ROTATION_0;
+    private long cachedMetricsAtMs = 0L;
 
     public RootTouchMonitor(Context context, WindowManager wm, TouchListener listener) {
         this.appContext = context.getApplicationContext();
@@ -275,7 +280,11 @@ public class RootTouchMonitor {
     }
 
     public TouchDeviceInfo getCachedDevice() {
-        return cachedDevice;
+        return cachedDevice != null ? cachedDevice : sharedCachedDevice;
+    }
+
+    public static TouchDeviceInfo getSharedCachedDevice() {
+        return sharedCachedDevice;
     }
 
     public void start() {
@@ -337,11 +346,17 @@ public class RootTouchMonitor {
     }
 
     private void runLoop() {
+        try {
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_DISPLAY);
+        } catch (Throwable ignored) {}
         int restarts = 0;
         while (running && restarts <= MAX_RESTARTS) {
-            TouchDeviceInfo dev = cachedDevice;
+            TouchDeviceInfo dev = cachedDevice != null ? cachedDevice : sharedCachedDevice;
             if (dev == null) {
                 dev = discoverTouchDevice();
+                cachedDevice = dev;
+                if (dev != null) sharedCachedDevice = dev;
+            } else {
                 cachedDevice = dev;
             }
             if (dev == null) {
@@ -425,6 +440,7 @@ public class RootTouchMonitor {
             if (!running) return;
             restarts++;
             cachedDevice = null; // re-discover on unexpected exit
+            sharedCachedDevice = null;
             try {
                 Thread.sleep(1500L);
             } catch (InterruptedException e) {
@@ -467,11 +483,23 @@ public class RootTouchMonitor {
         } catch (Throwable ignored) {}
     }
 
+    private void refreshDisplayMetricsIfStale() {
+        long now = android.os.SystemClock.uptimeMillis();
+        if (cachedScreenW > 0 && cachedScreenH > 0 && (now - cachedMetricsAtMs) < 5_000L) return;
+        cachedScreenW = getScreenWidth();
+        cachedScreenH = getScreenHeight();
+        cachedRotation = getDisplayRotation();
+        cachedMetricsAtMs = now;
+    }
+
     private void dispatchTouch(TouchDeviceInfo dev, int rawX, int rawY) {
         if (!running || listener == null) return;
-        float[] pt = mapRawToScreen(dev, rawX, rawY, getScreenWidth(), getScreenHeight(), getDisplayRotation());
-        Log.i(TAG, "raw touch down raw=(" + rawX + "," + rawY + ") screen=("
-            + Math.round(pt[0]) + "," + Math.round(pt[1]) + ")");
+        refreshDisplayMetricsIfStale();
+        float[] pt = mapRawToScreen(dev, rawX, rawY, cachedScreenW, cachedScreenH, cachedRotation);
+        if (PerfStats.DEBUG_PERF) {
+            Log.i(TAG, "raw touch down raw=(" + rawX + "," + rawY + ") screen=("
+                + Math.round(pt[0]) + "," + Math.round(pt[1]) + ")");
+        }
         listener.onTouchDown(pt[0], pt[1]);
     }
 

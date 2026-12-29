@@ -482,7 +482,7 @@ public class MagiskEditionTest {
         int emoji = main.indexOf("emojiSettingsRow = HomeUi.heroRow(");
         int tiles = main.indexOf("HomeUi.tile(this, \"⌖\"");
         assertTrue(icon > 0 && emoji > icon && tiles > emoji);
-        assertTrue(main.contains("Configure emoji particles"));
+        assertFalse(main.contains("Configure emoji particles"));
         assertTrue(main.contains("emoji_burst_set"));
         assertTrue(main.contains("emoji_trail"));
         for (String preset : new String[]{"👻 ✨ ✦ 💫 🫧", "🔥 ⚡ 💥 ✨", "🌸 🦋 ✨ 💗", "❄️ 💎 ✦ 🩵", "💀 👾 ⚡ 🟣"}) {
@@ -500,5 +500,56 @@ public class MagiskEditionTest {
         } catch (Exception e) {
             throw new AssertionError(e);
         }
+    }
+
+    @Test
+    public void hybridIsDefaultTriggerMode() {
+        assertEquals(PrefsHelper.TRIGGER_HYBRID, PrefsHelper.DEFAULT_TRIGGER_MODE);
+        assertEquals(PrefsHelper.TRIGGER_HYBRID, PrefsHelper.normalizeTriggerMode(PrefsHelper.DEFAULT_TRIGGER_MODE));
+        assertEquals(PrefsHelper.TRIGGER_UDFPS_ONLY, PrefsHelper.normalizeTriggerMode(PrefsHelper.TRIGGER_UDFPS_ONLY));
+        assertEquals(PrefsHelper.TRIGGER_HYBRID, PrefsHelper.normalizeTriggerMode(PrefsHelper.TRIGGER_HYBRID));
+        assertEquals(PrefsHelper.TRIGGER_HYBRID, PrefsHelper.normalizeTriggerMode(99));
+    }
+
+    @Test
+    public void uiClickGuardDebouncesRapidTaps() {
+        UiClickGuard guard = new UiClickGuard(350L);
+        assertTrue(guard.allow(1000L));
+        assertFalse(guard.allow(1000L));
+        assertFalse(guard.allow(1200L));
+        assertFalse(guard.allow(1349L));
+        assertTrue(guard.allow(1350L));
+        assertFalse(guard.allow(1500L));
+        guard.reset();
+        assertTrue(guard.allow(1500L));
+    }
+
+    @Test
+    public void emojiBitmapCacheQuantizesBucketsAndKeys() {
+        assertEquals(48, EmojiBitmapCache.bucketSizePx(0f));
+        assertEquals(48, EmojiBitmapCache.bucketSizePx(-10f));
+        assertEquals(48, EmojiBitmapCache.bucketSizePx(Float.NaN));
+        assertEquals(48, EmojiBitmapCache.bucketSizePx(30f));
+        assertEquals(64, EmojiBitmapCache.bucketSizePx(60f));
+        assertEquals(96, EmojiBitmapCache.bucketSizePx(95f));
+        assertEquals(160, EmojiBitmapCache.bucketSizePx(240f));
+        assertEquals("👻@96", EmojiBitmapCache.cacheKey("👻", 96));
+        assertNotEquals(
+            EmojiBitmapCache.cacheKey("👻", 64),
+            EmojiBitmapCache.cacheKey("👻", 96)
+        );
+        assertNotEquals(
+            EmojiBitmapCache.cacheKey("👻", 96),
+            EmojiBitmapCache.cacheKey("✨", 96)
+        );
+    }
+
+    @Test
+    public void extraShaderSourceForModeIsCompactAndComplete() {
+        assertTrue(ExtraAnimationShader.parsedModeCount() >= 89);
+        String single = ExtraAnimationShader.sourceForMode(11);
+        assertTrue(single.contains("if (m == 11)"));
+        assertFalse(single.contains("if (m == 12)"));
+        assertTrue(single.length() < ExtraAnimationShader.SOURCE.length() / 10);
     }
 }

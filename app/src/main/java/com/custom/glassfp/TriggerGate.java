@@ -12,7 +12,8 @@ package com.custom.glassfp;
  *    {@link #QUIET_GAP_MS} since the last trigger event of ANY source.
  * Every other event of the same press only continues the current instance.
  *
- * The unlock transition never starts a new instance while one is running.
+ * The unlock transition never starts a new instance while one is running, and duplicate unlock
+ * notifications arriving within {@link #UNLOCK_DEDUPE_MS} are ignored.
  *
  * Pure Java (no Android dependencies) so it is unit-testable; callers log {@link #lastDecision()}.
  */
@@ -21,12 +22,15 @@ public final class TriggerGate {
     public static final long QUIET_GAP_MS = 480L;
     /** A finger-down this soon after a release is treated as contact bounce, not a new press. */
     public static final long RELEASE_BOUNCE_MS = 60L;
+    /** Duplicate unlock callbacks (e.g. DisplayListener + A11y + USER_PRESENT) within this window are deduped. */
+    public static final long UNLOCK_DEDUPE_MS = 350L;
 
     private boolean sessionOpen = false;
     private boolean fingerDown = false;
     private boolean releasedSinceStart = false;
     private long lastEventMs = -1L;
     private long lastReleaseMs = -1L;
+    private long lastUnlockStartMs = -1L;
     private int starts = 0;
     private String lastDecision = "";
 
@@ -93,12 +97,23 @@ public final class TriggerGate {
     }
 
     /**
-     * Unlock transition onto the home screen. Returns true only if no instance is running and one
-     * must be started; a running instance is always continued, never duplicated.
+     * Unlock transition onto the home screen. Returns true only if no instance is running,
+     * no unlock transition already started within {@link #UNLOCK_DEDUPE_MS}, and one must be started;
+     * a running instance is always continued, never duplicated.
      */
     public boolean onUnlockTransition(String source, long now, boolean instanceRunning) {
-        lastDecision = source + "/unlock -> " + (instanceRunning ? "CONTINUE (running)" : "START (nothing running)");
-        return !instanceRunning;
+        if (instanceRunning) {
+            lastDecision = source + "/unlock -> CONTINUE (running)";
+            return false;
+        }
+        if (within(lastUnlockStartMs, now, UNLOCK_DEDUPE_MS)) {
+            lastDecision = source + "/unlock -> DEDUPED (within " + UNLOCK_DEDUPE_MS + "ms)";
+            return false;
+        }
+        lastUnlockStartMs = now;
+        starts++;
+        lastDecision = source + "/unlock -> START (nothing running) starts=" + starts;
+        return true;
     }
 
     /** New lock session (screen off). */
@@ -108,6 +123,7 @@ public final class TriggerGate {
         releasedSinceStart = false;
         lastEventMs = -1L;
         lastReleaseMs = -1L;
+        lastUnlockStartMs = -1L;
     }
 
     public String lastDecision() { return lastDecision; }

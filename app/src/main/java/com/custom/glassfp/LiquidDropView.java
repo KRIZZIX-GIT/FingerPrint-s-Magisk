@@ -12,6 +12,7 @@ import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RadialGradient;
+import android.graphics.RectF;
 import android.graphics.RuntimeShader;
 import android.graphics.Shader;
 import android.graphics.drawable.AnimatedImageDrawable;
@@ -53,6 +54,8 @@ public class LiquidDropView extends View {
     private static class EmojiParticle {
         String glyph;
         float angleRad;
+        float cosA;
+        float sinA;
         float speedMult;
         float sizeMult;
         float spinSpeed;
@@ -388,11 +391,26 @@ public class LiquidDropView extends View {
         "    return half4(glassCol * alpha, alpha);\n" +
         "}";
 
-    private final RuntimeShader shader;
+    private static final String SHADER_TAG = "GlassFP-Shader";
+    private static volatile Bitmap dummyBgBitmap;
+
+    private RuntimeShader shader;
+    private boolean baseShaderFailed = false;
+    private boolean baseBgDirty = true;
     private RuntimeShader extraShader;
+    private int extraShaderMode = -1;
+    private int extraShaderFailedMode = -1;
     private Paint extraPaint;
+    private Paint fallbackRingPaint;
+    private Paint fallbackGlowPaint;
     private Shader currentBgShader;
     private boolean extraBgDirty = true;
+    private final PerfStats perfStats = new PerfStats();
+    private final Paint emojiBitmapPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    private final Paint emojiHaloBitmapPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    private final RectF emojiDstRect = new RectF();
+    private final List<String> uniqueEmojiGlyphs = new ArrayList<>();
+    private final Matrix bgMatrix = new Matrix();
     private boolean thumbnailMode = false;
     private float thumbnailProgress = 0.35f;
 
@@ -543,9 +561,7 @@ private boolean animActive = false;
 
     public LiquidDropView(Context context) {
         super(context);
-        shader = new RuntimeShader(SHADER_SOURCE);
         paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        paint.setShader(shader);
 
         symbolBgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         symbolBgPaint.setStyle(Paint.Style.FILL);
@@ -604,6 +620,12 @@ private boolean animActive = false;
             glyphs.add("✨");
         }
 
+        uniqueEmojiGlyphs.clear();
+        for (int i = 0; i < glyphs.size(); i++) {
+            String g = glyphs.get(i);
+            if (!uniqueEmojiGlyphs.contains(g)) uniqueEmojiGlyphs.add(g);
+        }
+
         emojiParticles.clear();
         Random rnd = new Random(this.emojiBurstRaw.hashCode());
         int count = 18;
@@ -612,6 +634,8 @@ private boolean animActive = false;
             p.glyph = glyphs.get(i % glyphs.size());
             float baseAngle = (float) ((2.0 * Math.PI * i) / count);
             p.angleRad = baseAngle + (rnd.nextFloat() - 0.5f) * 0.28f;
+            p.cosA = (float) Math.cos(p.angleRad);
+            p.sinA = (float) Math.sin(p.angleRad);
             p.speedMult = (i % 2 == 0) ? (0.85f + rnd.nextFloat() * 0.25f) : (0.50f + rnd.nextFloat() * 0.25f);
             p.sizeMult = 0.24f + rnd.nextFloat() * 0.16f;
             p.spinSpeed = (rnd.nextFloat() - 0.5f) * 140f;
@@ -886,18 +910,40 @@ private boolean animActive = false;
         this.offsetY = offY;
         if (bmp == null || bmp.isRecycled() || screenW <= 0 || screenH <= 0) return;
         BitmapShader bgShader = new BitmapShader(bmp, Shader.TileMode.MIRROR, Shader.TileMode.MIRROR);
-        Matrix m = new Matrix();
+        bgMatrix.reset();
         float scale = Math.max((float) screenW / bmp.getWidth(), (float) screenH / bmp.getHeight());
         float dx = (screenW - bmp.getWidth() * scale) * 0.5f;
         float dy = (screenH - bmp.getHeight() * scale) * 0.5f;
-        m.setScale(scale, scale);
-        m.postTranslate(dx, dy);
-        bgShader.setLocalMatrix(m);
-        shader.setInputShader("uBg", bgShader);
+        bgMatrix.setScale(scale, scale);
+        bgMatrix.postTranslate(dx, dy);
+        bgShader.setLocalMatrix(bgMatrix);
         currentBgShader = bgShader;
+        baseBgDirty = true;
         extraBgDirty = true;
         hasRealBg = true;
         bgShaderBound = true;
+    }
+
+    /**
+     * Pre-compiles the active shader and pre-rasterizes emoji bitmaps + halo texture so the first
+     * frame after a lockscreen touch has zero shader compilation or glyph rasterization stall.
+     */
+    public void prewarm() {
+        ensureDummyBackground();
+        if (AnimationCatalog.isNewEffect(animMode)) {
+            ensureExtraShader();
+        } else {
+            ensureBaseShader();
+        }
+        if (animMode == MODE_EMOJI) {
+            float baseScale = thumbnailMode ? localMaxRadius * 0.60f : Math.max(140f, localMaxRadius * 0.60f);
+            int bucketPx = EmojiBitmapCache.bucketSizePx(baseScale * 0.46f);
+            EmojiBitmapCache.prewarm(uniqueEmojiGlyphs, bucketPx);
+        }
+    }
+
+    public void recordTriggerForPerf(long triggerNs, String source, boolean prewarmed) {
+        perfStats.onTrigger(triggerNs, source, prewarmed, animMode);
     }
 
     public void setGeometry(float cx, float cy, float dia) {
@@ -933,6 +979,9 @@ private boolean animActive = false;
         if (!animActive) instanceCount = 0;
         animActive = true;
         long startNs = System.nanoTime();
+        if (PerfStats.DEBUG_PERF && isPreviewMode) {
+            perfStats.onTrigger(startNs, "preview", true, animMode);
+        }
         for (int i = 0; i < instanceCount; i++) {
             if (instanceFadeNs[i] <= 0L) instanceFadeNs[i] = startNs;
         }
@@ -992,15 +1041,7 @@ private boolean animActive = false;
             return;
         }
 
-        if (!bgShaderBound) {
-            Bitmap dummy = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888);
-            dummy.eraseColor(0xFF101C28);
-            currentBgShader = new BitmapShader(dummy, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
-            shader.setInputShader("uBg", currentBgShader);
-            extraBgDirty = true;
-            bgShaderBound = true;
-        }
-        shader.setFloatUniform("uHasBg", hasRealBg ? 1f : 0f);
+        ensureDummyBackground();
 
         float baseDurationMs = baseDurationMs();
         long nowNs = System.nanoTime();
@@ -1020,6 +1061,7 @@ private boolean animActive = false;
         }
         instanceCount = alive;
         if (instanceCount == 0) {
+            perfStats.onAnimationEnd(nowNs);
             animActive = false;
             hideIdleIconDuringTouch = false;
             touchPopScale = 1f;
@@ -1032,27 +1074,7 @@ private boolean animActive = false;
             return;
         }
 
-        if (!bgShaderBound) {
-            Bitmap dummy = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888);
-            dummy.eraseColor(0xFF101C28);
-            currentBgShader = new BitmapShader(dummy, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
-            shader.setInputShader("uBg", currentBgShader);
-            extraBgDirty = true;
-            bgShaderBound = true;
-        }
-        shader.setFloatUniform("uHasBg", hasRealBg ? 1f : 0f);
-
-        float maxDistX = Math.max(centerX, w - centerX);
-        float maxDistY = Math.max(centerY, h - centerY);
-        float screenMaxRadius = (float) Math.hypot(maxDistX, maxDistY) * 1.05f;
-
-        shader.setFloatUniform("uResolution", (float) w, (float) h);
-        shader.setFloatUniform("uScreenOffset", offsetX, offsetY);
-        shader.setFloatUniform("uCenter", centerX, centerY);
-        shader.setFloatUniform("uStartRadius", startRadius);
-        shader.setFloatUniform("uLocalMaxRadius", localMaxRadius);
-        shader.setFloatUniform("uScreenMaxRadius", screenMaxRadius);
-        shader.setFloatUniform("uMode", (float) animMode);
+        perfStats.onFrame(nowNs, animMode);
 
         boolean newEffect = AnimationCatalog.isNewEffect(animMode);
         for (int i = 0; i < instanceCount; i++) {
@@ -1061,21 +1083,17 @@ private boolean animActive = false;
                 tailMode, tailDelayMs, instanceFrame);
             float progress = instanceFrame.progress;
             float frameAlpha = instanceFrame.alpha * overlapFade(i, nowNs);
-            shader.setFloatUniform("uProgress", progress);
+            int layerAlpha = Math.min(255, Math.max(0, Math.round(frameAlpha * 255f)));
+            if (layerAlpha <= 1) continue;
 
-            int fadeLayer = -1;
-            if (frameAlpha < 0.999f) {
-                fadeLayer = canvas.saveLayerAlpha(0f, 0f, (float) w, (float) h, Math.round(frameAlpha * 255f));
-            }
             if (newEffect) {
-                drawExtra(canvas, w, h, progress);
+                drawExtra(canvas, w, h, progress, layerAlpha);
             } else {
-                canvas.drawRect(0f, 0f, (float) w, (float) h, paint);
+                drawBaseShader(canvas, w, h, progress, layerAlpha);
             }
             if (animMode == MODE_EMOJI) {
-                drawEmojiBurstParticles(canvas, progress);
+                drawEmojiBurstParticles(canvas, progress, frameAlpha);
             }
-            if (fadeLayer >= 0) canvas.restoreToCount(fadeLayer);
         }
 
         // Рисуем кастомный значок/GIF поверх волны с плавным pop-fade, чтобы он не перекрывался шейдером
@@ -1139,39 +1157,163 @@ private boolean animActive = false;
         }
     }
 
+    private static Bitmap getDummyBgBitmap() {
+        Bitmap b = dummyBgBitmap;
+        if (b == null || b.isRecycled()) {
+            b = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888);
+            b.eraseColor(0xFF101C28);
+            dummyBgBitmap = b;
+        }
+        return b;
+    }
+
     private void ensureDummyBackground() {
-        if (!bgShaderBound) {
-            Bitmap dummy = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888);
-            dummy.eraseColor(0xFF101C28);
-            currentBgShader = new BitmapShader(dummy, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
-            shader.setInputShader("uBg", currentBgShader);
+        if (!bgShaderBound || currentBgShader == null) {
+            currentBgShader = new BitmapShader(getDummyBgBitmap(), Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+            baseBgDirty = true;
             extraBgDirty = true;
             bgShaderBound = true;
         }
     }
 
-    private void drawExtra(Canvas canvas, int w, int h, float progress) {
-        ensureDummyBackground();
-        if (extraShader == null) {
-            extraShader = new RuntimeShader(ExtraAnimationShader.SOURCE);
-            extraPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private boolean ensureBaseShader() {
+        if (shader != null) return true;
+        if (baseShaderFailed) return false;
+        try {
+            shader = new RuntimeShader(SHADER_SOURCE);
+            paint.setShader(shader);
+            baseBgDirty = true;
+            return true;
+        } catch (Throwable t) {
+            baseShaderFailed = true;
+            android.util.Log.w(SHADER_TAG, "Base RuntimeShader compile failed, using 2D fallback: " + t);
+            return false;
+        }
+    }
+
+    private boolean ensureExtraShader() {
+        if (extraShader != null && extraShaderMode == animMode) return true;
+        if (extraShaderFailedMode == animMode) return false;
+        try {
+            String src = ExtraAnimationShader.sourceForMode(animMode);
+            extraShader = new RuntimeShader(src);
+            extraShaderMode = animMode;
+            if (extraPaint == null) extraPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
             extraPaint.setShader(extraShader);
+            extraBgDirty = true;
+            return true;
+        } catch (Throwable t) {
+            extraShaderFailedMode = animMode;
+            extraShader = null;
+            extraShaderMode = -1;
+            android.util.Log.w(SHADER_TAG, "Extra RuntimeShader compile failed for mode=" + animMode + ", using 2D fallback: " + t);
+            return false;
         }
-        if (extraBgDirty) {
-            extraShader.setInputShader("uBg", currentBgShader);
-            extraBgDirty = false;
+    }
+
+    private void drawBaseShader(Canvas canvas, int w, int h, float progress, int layerAlpha) {
+        ensureDummyBackground();
+        if (!ensureBaseShader()) {
+            drawFallbackEffect(canvas, w, h, progress, layerAlpha / 255f);
+            return;
         }
-        float maxDistX = Math.max(centerX, w - centerX);
-        float maxDistY = Math.max(centerY, h - centerY);
-        extraShader.setFloatUniform("uHasBg", hasRealBg ? 1f : 0f);
-        extraShader.setFloatUniform("uResolution", (float) w, (float) h);
-        extraShader.setFloatUniform("uScreenOffset", offsetX, offsetY);
-        extraShader.setFloatUniform("uCenter", centerX, centerY);
-        extraShader.setFloatUniform("uLocalMaxRadius", localMaxRadius);
-        extraShader.setFloatUniform("uScreenMaxRadius", (float) Math.hypot(maxDistX, maxDistY) * 1.05f);
-        extraShader.setFloatUniform("uProgress", progress);
-        extraShader.setFloatUniform("uMode", (float) animMode);
-        canvas.drawRect(0f, 0f, (float) w, (float) h, extraPaint);
+        try {
+            if (baseBgDirty) {
+                shader.setInputShader("uBg", currentBgShader);
+                baseBgDirty = false;
+            }
+            float maxDistX = Math.max(centerX, w - centerX);
+            float maxDistY = Math.max(centerY, h - centerY);
+            float screenMaxRadius = (float) Math.hypot(maxDistX, maxDistY) * 1.05f;
+            shader.setFloatUniform("uHasBg", hasRealBg ? 1f : 0f);
+            shader.setFloatUniform("uResolution", (float) w, (float) h);
+            shader.setFloatUniform("uScreenOffset", offsetX, offsetY);
+            shader.setFloatUniform("uCenter", centerX, centerY);
+            shader.setFloatUniform("uStartRadius", startRadius);
+            shader.setFloatUniform("uLocalMaxRadius", localMaxRadius);
+            shader.setFloatUniform("uScreenMaxRadius", screenMaxRadius);
+            shader.setFloatUniform("uProgress", progress);
+            shader.setFloatUniform("uMode", (float) animMode);
+            paint.setAlpha(layerAlpha);
+            canvas.drawRect(0f, 0f, (float) w, (float) h, paint);
+            if (layerAlpha != 255) paint.setAlpha(255);
+        } catch (Throwable t) {
+            baseShaderFailed = true;
+            shader = null;
+            android.util.Log.w(SHADER_TAG, "Base RuntimeShader draw failed, using 2D fallback: " + t);
+            drawFallbackEffect(canvas, w, h, progress, layerAlpha / 255f);
+        }
+    }
+
+    private void drawExtra(Canvas canvas, int w, int h, float progress, int layerAlpha) {
+        ensureDummyBackground();
+        if (!ensureExtraShader()) {
+            drawFallbackEffect(canvas, w, h, progress, layerAlpha / 255f);
+            return;
+        }
+        try {
+            if (extraBgDirty) {
+                extraShader.setInputShader("uBg", currentBgShader);
+                extraBgDirty = false;
+            }
+            float maxDistX = Math.max(centerX, w - centerX);
+            float maxDistY = Math.max(centerY, h - centerY);
+            extraShader.setFloatUniform("uHasBg", hasRealBg ? 1f : 0f);
+            extraShader.setFloatUniform("uResolution", (float) w, (float) h);
+            extraShader.setFloatUniform("uScreenOffset", offsetX, offsetY);
+            extraShader.setFloatUniform("uCenter", centerX, centerY);
+            extraShader.setFloatUniform("uLocalMaxRadius", localMaxRadius);
+            extraShader.setFloatUniform("uScreenMaxRadius", (float) Math.hypot(maxDistX, maxDistY) * 1.05f);
+            extraShader.setFloatUniform("uProgress", progress);
+            extraShader.setFloatUniform("uMode", (float) animMode);
+            extraPaint.setAlpha(layerAlpha);
+            canvas.drawRect(0f, 0f, (float) w, (float) h, extraPaint);
+            if (layerAlpha != 255) extraPaint.setAlpha(255);
+        } catch (Throwable t) {
+            extraShaderFailedMode = animMode;
+            extraShader = null;
+            extraShaderMode = -1;
+            android.util.Log.w(SHADER_TAG, "Extra RuntimeShader failed for mode=" + animMode + ", using 2D fallback: " + t);
+            drawFallbackEffect(canvas, w, h, progress, layerAlpha / 255f);
+        }
+    }
+
+    /** Pure 2D Canvas fallback when a budget GPU driver rejects RuntimeShader compilation. */
+    private void drawFallbackEffect(Canvas canvas, int w, int h, float progress, float frameAlpha) {
+        if (progress <= 0.001f || progress >= 0.999f) return;
+        float env = Math.min(1f, progress / 0.12f) * (1f - Math.max(0f, (progress - 0.58f) / 0.42f)) * frameAlpha;
+        if (env <= 0.01f) return;
+        float eased = 1f - (float) Math.pow(1f - progress, 3.0);
+        float maxR = AnimationCatalog.isFullscreen(animMode)
+            ? (float) Math.hypot(Math.max(centerX, w - centerX), Math.max(centerY, h - centerY)) * 0.95f
+            : Math.max(24f, localMaxRadius);
+        float r = Math.max(4f, maxR * (0.14f + 0.86f * eased));
+
+        float hue = ((animMode * 37) % 360);
+        int accent = Color.HSVToColor(new float[]{hue, 0.72f, 1.0f});
+        int accent2 = Color.HSVToColor(new float[]{(hue + 48f) % 360f, 0.65f, 1.0f});
+
+        if (fallbackGlowPaint == null) {
+            fallbackGlowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            fallbackGlowPaint.setStyle(Paint.Style.FILL);
+        }
+        int centerCol = Color.argb(Math.round(env * 140f), Color.red(accent), Color.green(accent), Color.blue(accent));
+        int midCol = Color.argb(Math.round(env * 70f), Color.red(accent2), Color.green(accent2), Color.blue(accent2));
+        fallbackGlowPaint.setShader(new RadialGradient(
+            centerX, centerY, r,
+            new int[]{centerCol, midCol, Color.TRANSPARENT},
+            new float[]{0f, 0.62f, 1f},
+            Shader.TileMode.CLAMP
+        ));
+        canvas.drawCircle(centerX, centerY, r, fallbackGlowPaint);
+
+        if (fallbackRingPaint == null) {
+            fallbackRingPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            fallbackRingPaint.setStyle(Paint.Style.STROKE);
+        }
+        fallbackRingPaint.setStrokeWidth(Math.max(2f, maxR * 0.055f * (1.1f - 0.5f * eased)));
+        fallbackRingPaint.setColor(Color.argb(Math.round(env * 225f), Color.red(accent), Color.green(accent), Color.blue(accent)));
+        canvas.drawCircle(centerX, centerY, r * 0.88f, fallbackRingPaint);
     }
 
     private void drawThumbnail(Canvas canvas, int w, int h) {
@@ -1184,30 +1326,25 @@ private boolean animActive = false;
         float progress = thumbnailProgress;
         ensureDummyBackground();
         if (AnimationCatalog.isNewEffect(animMode)) {
-            drawExtra(canvas, w, h, progress);
+            drawExtra(canvas, w, h, progress, 255);
             return;
         }
-        shader.setFloatUniform("uHasBg", hasRealBg ? 1f : 0f);
-        shader.setFloatUniform("uResolution", (float) w, (float) h);
-        shader.setFloatUniform("uScreenOffset", offsetX, offsetY);
-        shader.setFloatUniform("uCenter", centerX, centerY);
-        shader.setFloatUniform("uStartRadius", startRadius);
-        shader.setFloatUniform("uLocalMaxRadius", localMaxRadius);
-        shader.setFloatUniform("uScreenMaxRadius", (float) Math.hypot(Math.max(centerX, w - centerX), Math.max(centerY, h - centerY)) * 1.05f);
-        shader.setFloatUniform("uProgress", progress);
-        shader.setFloatUniform("uMode", (float) animMode);
-        canvas.drawRect(0f, 0f, (float) w, (float) h, paint);
-        if (animMode == MODE_EMOJI) drawEmojiBurstParticles(canvas, progress);
+        drawBaseShader(canvas, w, h, progress, 255);
+        if (animMode == MODE_EMOJI) drawEmojiBurstParticles(canvas, progress, 1f);
     }
 
-    private void drawEmojiBurstParticles(Canvas canvas, float progress) {
+    private void drawEmojiBurstParticles(Canvas canvas, float progress, float frameAlpha) {
         float baseScale = thumbnailMode ? localMaxRadius * 0.60f : Math.max(140f, localMaxRadius * 0.60f);
-        for (int i = 0; i < emojiParticles.size(); i++) {
+        int bucketPx = EmojiBitmapCache.bucketSizePx(baseScale * 0.46f);
+        Bitmap haloBmp = EmojiBitmapCache.getHalo();
+        int count = emojiParticles.size();
+        for (int i = 0; i < count; i++) {
             EmojiParticle p = emojiParticles.get(i);
             float localT = (progress - p.delay) / Math.max(0.2f, 1f - p.delay);
             if (localT <= 0f || localT >= 1f) continue;
 
-            float easeOut = 1f - (float) Math.pow(1f - localT, 2.4);
+            float inv = 1f - localT;
+            float easeOut = 1f - (float) Math.pow(inv, 2.4);
             float px;
             float py;
             float rotDeg;
@@ -1230,10 +1367,8 @@ private boolean animActive = false;
                 // Веер (по умолчанию): бодрый радиальный разлёт
                 float dist = (startRadius * 0.35f) + (localMaxRadius * 0.92f * p.speedMult * easeOut);
                 float wobble = (float) Math.sin(localT * p.wobbleFreq) * p.wobbleAmp * easeOut;
-                float cosA = (float) Math.cos(p.angleRad);
-                float sinA = (float) Math.sin(p.angleRad);
-                px = centerX + cosA * dist - sinA * wobble;
-                py = centerY + sinA * dist + cosA * wobble;
+                px = centerX + p.cosA * dist - p.sinA * wobble;
+                py = centerY + p.sinA * dist + p.cosA * wobble;
                 rotDeg = p.startSpin + p.spinSpeed * easeOut;
             }
 
@@ -1247,25 +1382,34 @@ private boolean animActive = false;
             } else if (localT > 0.58f) {
                 alpha = 1f - ((localT - 0.58f) / 0.42f);
             }
-            int alphaByte = Math.min(255, Math.max(0, Math.round(alpha * 255f)));
+            int alphaByte = Math.min(255, Math.max(0, Math.round(alpha * frameAlpha * 255f)));
             if (alphaByte <= 2) continue;
 
             float glyphSize = baseScale * p.sizeMult * popScale;
             float haloR = glyphSize * 0.72f;
 
-            int haloCenterColor = Color.argb(Math.round(alphaByte * 0.34f), 220, 240, 255);
-            int haloEdgeColor = Color.argb(0, 220, 240, 255);
-            emojiHaloPaint.setShader(new RadialGradient(px, py, Math.max(1f, haloR), haloCenterColor, haloEdgeColor, Shader.TileMode.CLAMP));
-            canvas.drawCircle(px, py, haloR, emojiHaloPaint);
+            if (haloBmp != null) {
+                emojiHaloBitmapPaint.setAlpha(alphaByte);
+                emojiDstRect.set(px - haloR, py - haloR, px + haloR, py + haloR);
+                canvas.drawBitmap(haloBmp, null, emojiDstRect, emojiHaloBitmapPaint);
+            }
 
+            Bitmap glyphBmp = EmojiBitmapCache.getGlyph(p.glyph, bucketPx);
             canvas.save();
             canvas.translate(px, py);
             canvas.rotate(rotDeg);
-            emojiParticlePaint.setAlpha(alphaByte);
-            emojiParticlePaint.setTextSize(glyphSize);
-            Paint.FontMetrics fm = emojiParticlePaint.getFontMetrics();
-            float textY = -(fm.ascent + fm.descent) * 0.5f;
-            canvas.drawText(p.glyph, 0f, textY, emojiParticlePaint);
+            if (glyphBmp != null) {
+                float halfTex = glyphSize * 0.64f;
+                emojiBitmapPaint.setAlpha(alphaByte);
+                emojiDstRect.set(-halfTex, -halfTex, halfTex, halfTex);
+                canvas.drawBitmap(glyphBmp, null, emojiDstRect, emojiBitmapPaint);
+            } else {
+                emojiParticlePaint.setAlpha(alphaByte);
+                emojiParticlePaint.setTextSize(glyphSize);
+                Paint.FontMetrics fm = emojiParticlePaint.getFontMetrics();
+                float textY = -(fm.ascent + fm.descent) * 0.5f;
+                canvas.drawText(p.glyph, 0f, textY, emojiParticlePaint);
+            }
             canvas.restore();
         }
     }

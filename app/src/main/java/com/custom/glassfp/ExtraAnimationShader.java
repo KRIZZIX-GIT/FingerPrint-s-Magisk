@@ -1682,4 +1682,78 @@ final class ExtraAnimationShader {
         "}\n";
 
     static final String SOURCE = join(PART_1, PART_2, PART_3);
+
+    private static volatile String cachedHeader;
+    private static volatile String cachedFooter;
+    private static volatile java.util.Map<Integer, String> cachedBlocks;
+    private static final java.util.concurrent.ConcurrentHashMap<Integer, String> MODE_SOURCES =
+        new java.util.concurrent.ConcurrentHashMap<>();
+
+    private static void ensureParsed() {
+        if (cachedBlocks != null) return;
+        synchronized (ExtraAnimationShader.class) {
+            if (cachedBlocks != null) return;
+            String all = SOURCE;
+            int firstModeIdx = all.indexOf(" if (m == 11) {\n");
+            int footerIdx = all.indexOf(" if (!full) {\n");
+            if (firstModeIdx < 0 || footerIdx < 0 || footerIdx <= firstModeIdx) {
+                cachedHeader = "";
+                cachedFooter = "";
+                cachedBlocks = java.util.Collections.emptyMap();
+                return;
+            }
+            cachedHeader = all.substring(0, firstModeIdx);
+            cachedFooter = all.substring(footerIdx);
+            String body = all.substring(firstModeIdx, footerIdx);
+            java.util.HashMap<Integer, String> map = new java.util.HashMap<>(128);
+            int pos = 0;
+            String marker = " if (m == ";
+            while (pos < body.length()) {
+                int start = body.indexOf(marker, pos);
+                if (start < 0) break;
+                int numStart = start + marker.length();
+                int numEnd = body.indexOf(") {\n", numStart);
+                if (numEnd < 0) break;
+                int modeId;
+                try {
+                    modeId = Integer.parseInt(body.substring(numStart, numEnd).trim());
+                } catch (NumberFormatException e) {
+                    pos = numEnd + 1;
+                    continue;
+                }
+                int next = body.indexOf(marker, numEnd);
+                int end = next >= 0 ? next : body.length();
+                map.put(modeId, body.substring(start, end));
+                pos = end;
+            }
+            cachedBlocks = map;
+        }
+    }
+
+    /**
+     * Returns a compact AGSL shader containing ONLY the requested mode (typically ~75 lines / ~2.5 KB)
+     * instead of the monolithic 1,686-line shader. Avoids Android 14 SkSL / budget GPU shader
+     * compilation failures and OOM when opening the Animation Catalog.
+     */
+    static String sourceForMode(int mode) {
+        String cached = MODE_SOURCES.get(mode);
+        if (cached != null) return cached;
+        ensureParsed();
+        String block = cachedBlocks.get(mode);
+        if (block == null || cachedHeader.isEmpty() || cachedFooter.isEmpty()) {
+            return SOURCE;
+        }
+        String src = new StringBuilder(cachedHeader.length() + block.length() + cachedFooter.length())
+            .append(cachedHeader)
+            .append(block)
+            .append(cachedFooter)
+            .toString();
+        MODE_SOURCES.put(mode, src);
+        return src;
+    }
+
+    static int parsedModeCount() {
+        ensureParsed();
+        return cachedBlocks.size();
+    }
 }

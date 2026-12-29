@@ -72,10 +72,15 @@ public final class PrefsHelper {
     public static final String PREF_TRIGGER_MODE = "trigger_mode";
     public static final int TRIGGER_UDFPS_ONLY = 0;
     public static final int TRIGGER_HYBRID = 1;
+    public static final int DEFAULT_TRIGGER_MODE = TRIGGER_HYBRID;
 
     public static int triggerMode(SharedPreferences sp) {
-        return sp.getInt(PREF_TRIGGER_MODE, TRIGGER_UDFPS_ONLY) == TRIGGER_HYBRID
-            ? TRIGGER_HYBRID : TRIGGER_UDFPS_ONLY;
+        return normalizeTriggerMode(sp.getInt(PREF_TRIGGER_MODE, DEFAULT_TRIGGER_MODE));
+    }
+
+    /** Pure helper: resolves raw stored pref (or default) into a valid trigger mode. */
+    public static int normalizeTriggerMode(int rawMode) {
+        return rawMode == TRIGGER_UDFPS_ONLY ? TRIGGER_UDFPS_ONLY : TRIGGER_HYBRID;
     }
 
     /** Fixed physical UDFPS sensor radius, independent of the visual animation size. */

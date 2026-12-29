@@ -48,8 +48,32 @@ import java.util.concurrent.TimeUnit;
 public class MainActivity extends Activity {
     private static final int REQ_PICK_WALLPAPER = 101;
 
+    private static volatile String cachedTouchscreen = null;
+    private static volatile String cachedModuleVersion = null;
+    private static volatile boolean statusCacheLoading = false;
+
     private final ExecutorService bg = Executors.newSingleThreadExecutor();
     private final Handler ui = new Handler(Looper.getMainLooper());
+    private final UiClickGuard dialogGuard = new UiClickGuard();
+    private android.app.Dialog activeDialog;
+
+    private boolean isAnyDialogShowing() {
+        return activeDialog != null && activeDialog.isShowing();
+    }
+
+    private boolean beginDialogOpen(boolean bypassDebounce) {
+        if (isFinishing() || isDestroyed()) return false;
+        if (isAnyDialogShowing()) return false;
+        return bypassDebounce || dialogGuard.allow(android.os.SystemClock.uptimeMillis());
+    }
+
+    private void trackDialog(android.app.Dialog dlg, Runnable onDismissExtra) {
+        activeDialog = dlg;
+        dlg.setOnDismissListener(d -> {
+            if (activeDialog == dlg) activeDialog = null;
+            if (onDismissExtra != null) onDismissExtra.run();
+        });
+    }
     private SharedPreferences prefs;
     private int posX, posY, effectSize, animMode, speedPct;
     private ImageView bgView;
@@ -99,6 +123,7 @@ public class MainActivity extends Activity {
         buildUi();
         savePrefs();
         loadWallpaper(false);
+        warmStatusCacheAsync(null);
 
         if (!prefs.getBoolean("setup_completed", false)) ui.post(this::showWelcome);
     }
@@ -119,6 +144,7 @@ public class MainActivity extends Activity {
         PrefsHelper.applyTiming(this, preview);
         preview.loadIconFromPrefs(prefs);
         preview.setGeometry(posX, posY, prefs.getInt("icon_size", 260), effectSize);
+        preview.prewarm();
         root.addView(preview, new FrameLayout.LayoutParams(-1, -1));
 
         ring = new RingView(this);
@@ -151,7 +177,10 @@ public class MainActivity extends Activity {
         eye.setOnClickListener(v -> previewControls.enter());
         header.addView(eye);
         TextView lang = HomeUi.squareButton(this, isRu() ? "RU" : "EN", 13, tr("Язык", "Language"));
-        lang.setOnClickListener(v -> LanguagePickerHelper.showLanguageDialog(this, this::recreate));
+        lang.setOnClickListener(v -> {
+            if (!beginDialogOpen(false)) return;
+            LanguagePickerHelper.showLanguageDialog(this, this::recreate);
+        });
         LinearLayout.LayoutParams langLp = new LinearLayout.LayoutParams(dp(42), dp(42));
         langLp.leftMargin = dp(8);
         header.addView(lang, langLp);
@@ -367,6 +396,7 @@ public class MainActivity extends Activity {
     }
 
     private void showIconPickerDialog() {
+        if (!beginDialogOpen(false)) return;
         final File existing = new File(getFilesDir(), "custom_fp_icon.gif");
         IconCatalogDialog.showMenu(this, isRu(), existing.exists() && existing.length() > 0,
             new IconCatalogDialog.Actions() {
@@ -468,6 +498,7 @@ public class MainActivity extends Activity {
     private AnimationCatalogDialog animationCatalogDialog;
 
     private void openAnimationCatalog() {
+        if (!beginDialogOpen(false)) return;
         if (animationCatalogDialog != null) animationCatalogDialog.dismiss();
         Bitmap wallpaper = null;
         if (bgView.getDrawable() instanceof android.graphics.drawable.BitmapDrawable) {
@@ -585,6 +616,7 @@ public class MainActivity extends Activity {
     }
 
     private void showPositionSheet() {
+        if (!beginDialogOpen(false)) return;
         final HomeUi.Sheet sheet = new HomeUi.Sheet(this, tr("⌖  Позиция и размер", "⌖  Position & size"), tr("Закрыть", "Close"));
         positionSheet = sheet;
 
@@ -695,7 +727,7 @@ public class MainActivity extends Activity {
         sheet.add(recenter, 10);
 
         sheet.add(footerButtons(sheet), 12);
-        sheet.dialog.setOnDismissListener(d -> {
+        trackDialog(sheet.dialog, () -> {
             savePrefs();
             positionRefresh = null;
             positionSheet = null;
@@ -793,7 +825,9 @@ public class MainActivity extends Activity {
     }
 
     private void showSpeedSheet() {
+        if (!beginDialogOpen(false)) return;
         final HomeUi.Sheet sheet = new HomeUi.Sheet(this, tr("⚡  Скорость и хвост", "⚡  Speed & tail"), tr("Закрыть", "Close"));
+        trackDialog(sheet.dialog, null);
         View timing = PreviewControls.createTimingSection(this, isRu(), preview);
         if (timing instanceof android.view.ViewGroup) {
             android.view.ViewGroup g = (android.view.ViewGroup) timing;
@@ -809,6 +843,7 @@ public class MainActivity extends Activity {
         b.setGravity(Gravity.CENTER_VERTICAL);
         b.setPadding(dp(16), 0, dp(16), 0);
         b.setOnClickListener(v -> {
+            if (activeDialog == sheet.dialog) activeDialog = null;
             sheet.dialog.dismiss();
             action.run();
         });
@@ -816,6 +851,7 @@ public class MainActivity extends Activity {
     }
 
     private void showToolsSheet() {
+        if (!beginDialogOpen(false)) return;
         final HomeUi.Sheet sheet = new HomeUi.Sheet(this, tr("🛠  Инструменты", "🛠  Tools"), tr("Закрыть", "Close"));
         sheet.add(HomeUi.sectionLabel(this, tr("Тип сканера", "Scanner type")), 4);
         LinearLayout scannerRow = HomeUi.hrow(this);
@@ -882,12 +918,11 @@ public class MainActivity extends Activity {
 
         sheet.add(sheetAction(tr("⌖  Отцентровать по сканеру", "⌖  Re-center to scanner"), this::recenterToScanner, sheet), 10);
         sheet.add(sheetAction(tr("🖼  Обои", "🖼  Wallpaper"), this::showWallpaperMenu, sheet), 8);
-        sheet.add(sheetAction(tr("✨  Настроить частицы «Эмодзи»", "✨  Configure emoji particles"), this::showEmojiBurstDialog, sheet), 8);
         sheet.add(sheetAction(tr("📖  Инструкция", "📖  Guide"), this::showInstructionDialog, sheet), 8);
         TextView done = HomeUi.pillButton(this, tr("Готово", "Done"), false);
         done.setOnClickListener(v -> sheet.dialog.dismiss());
         sheet.add(done, 12);
-        sheet.dialog.setOnDismissListener(d -> refreshHomeSummaries());
+        trackDialog(sheet.dialog, this::refreshHomeSummaries);
         sheet.show(0.15f);
     }
 
@@ -919,6 +954,7 @@ public class MainActivity extends Activity {
 
     /** Dark-glass editor for the "Emoji" animation: custom emoji set, quick presets and trajectory. */
     private void showEmojiBurstDialog() {
+        if (!beginDialogOpen(false)) return;
         final HomeUi.Sheet sheet = new HomeUi.Sheet(this, tr("✨  Настройка анимации «Эмодзи»", "✨  \"Emoji\" animation settings"), tr("Закрыть", "Close"));
         final String currentSet = prefs.getString("emoji_burst_set", LiquidDropView.DEFAULT_EMOJI_SET);
         final int[] tempTrail = new int[] { prefs.getInt("emoji_trail", LiquidDropView.EMOJI_TRAIL_FAN) };
@@ -1013,7 +1049,7 @@ public class MainActivity extends Activity {
         actions.addView(reset, a1);
         actions.addView(apply, new LinearLayout.LayoutParams(0, dp(48), 2f));
         sheet.add(actions, 14);
-        sheet.dialog.setOnDismissListener(d -> {
+        trackDialog(sheet.dialog, () -> {
             // Restore the saved trajectory if the sheet was closed without applying.
             preview.setEmojiTrail(prefs.getInt("emoji_trail", LiquidDropView.EMOJI_TRAIL_FAN));
             refreshHomeSummaries();
@@ -1155,18 +1191,59 @@ public class MainActivity extends Activity {
         boolean udfps;
     }
 
-    private Status collectStatus() {
+    private Status snapshotCachedStatus() {
         Status s = new Status();
-        try {
-            RootTouchMonitor.TouchDeviceInfo d = RootTouchMonitor.discoverTouchDevice();
-            if (d != null) s.touchscreen = d.shortLabel();
-        } catch (Throwable ignored) {}
-        String out = runSu("grep -h '^version=' /data/adb/modules/fingerprints_root/module.prop 2>/dev/null");
-        if (out != null && out.trim().startsWith("version=")) s.moduleVersion = out.trim().substring(8);
+        if (cachedTouchscreen == null) {
+            RootTouchMonitor.TouchDeviceInfo shared = RootTouchMonitor.getSharedCachedDevice();
+            if (shared != null) cachedTouchscreen = shared.shortLabel();
+        }
+        s.touchscreen = cachedTouchscreen;
+        s.moduleVersion = cachedModuleVersion;
         s.service = TouchDetectorOverlayService.isConnected();
         s.monitoring = TouchDetectorOverlayService.isMonitorRunning();
         s.udfps = TouchDetectorOverlayService.isUdfpsRunning();
         return s;
+    }
+
+    private Status collectStatus() {
+        Status s = snapshotCachedStatus();
+        if (cachedTouchscreen == null) {
+            try {
+                RootTouchMonitor.TouchDeviceInfo d = RootTouchMonitor.discoverTouchDevice();
+                if (d != null) cachedTouchscreen = d.shortLabel();
+            } catch (Throwable ignored) {}
+        }
+        if (cachedModuleVersion == null) {
+            String out = runSu("grep -h '^version=' /data/adb/modules/fingerprints_root/module.prop 2>/dev/null");
+            if (out != null && out.trim().startsWith("version=")) cachedModuleVersion = out.trim().substring(8);
+        }
+        s.touchscreen = cachedTouchscreen;
+        s.moduleVersion = cachedModuleVersion;
+        s.service = TouchDetectorOverlayService.isConnected();
+        s.monitoring = TouchDetectorOverlayService.isMonitorRunning();
+        s.udfps = TouchDetectorOverlayService.isUdfpsRunning();
+        return s;
+    }
+
+    private void warmStatusCacheAsync(Runnable onReadyUi) {
+        if (cachedTouchscreen != null && cachedModuleVersion != null) {
+            if (onReadyUi != null) onReadyUi.run();
+            return;
+        }
+        if (statusCacheLoading && onReadyUi == null) return;
+        statusCacheLoading = true;
+        bg.execute(() -> {
+            try {
+                collectStatus();
+            } finally {
+                statusCacheLoading = false;
+            }
+            if (onReadyUi != null) {
+                ui.post(() -> {
+                    if (!isFinishing() && !isDestroyed()) onReadyUi.run();
+                });
+            }
+        });
     }
 
     private String triggerModeName() {
@@ -1176,22 +1253,29 @@ public class MainActivity extends Activity {
     }
 
     private void showTriggerModeDialog() {
+        if (!beginDialogOpen(true)) return;
         int current = PrefsHelper.triggerMode(prefs);
         String[] options = {
-            tr("Только сканер отпечатка (UDFPS) (рекомендуется)", "Fingerprint scanner only (UDFPS) (recommended)"),
-            tr("Сканер + узкая зона касания (гибрид)", "Scanner + narrow touch zone (hybrid)")
+            tr("Только сканер отпечатка (UDFPS)", "Fingerprint scanner only (UDFPS)"),
+            tr("Сканер + узкая зона касания (гибрид) (рекомендуется)", "Scanner + narrow touch zone (hybrid) (recommended)")
         };
-        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        AlertDialog dlg = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
             .setTitle(tr("Триггер анимации", "Animation Trigger"))
             .setSingleChoiceItems(options, current, (d, which) -> {
                 prefs.edit().putInt(PrefsHelper.PREF_TRIGGER_MODE, which).apply();
                 PrefsHelper.mirror(this);
                 sendCommand(TouchDetectorOverlayService.ACTION_RELOAD_MONITOR);
+                if (activeDialog == d) activeDialog = null;
                 d.dismiss();
-                ui.postDelayed(this::showSettings, 300L);
+                ui.post(() -> showSettings(true));
             })
-            .setNegativeButton(tr("Отмена", "Cancel"), (d, w) -> showSettings())
-            .show();
+            .setNegativeButton(tr("Отмена", "Cancel"), (d, w) -> {
+                if (activeDialog == d) activeDialog = null;
+                ui.post(() -> showSettings(true));
+            })
+            .create();
+        trackDialog(dlg, null);
+        dlg.show();
     }
 
     private String statusText(Status s) {
@@ -1243,47 +1327,69 @@ public class MainActivity extends Activity {
     }
 
     private void showSettings() {
-        bg.execute(() -> {
-            Status s = collectStatus();
-            ui.post(() -> {
-                if (isFinishing() || isDestroyed()) return;
-                LinearLayout box = new LinearLayout(this);
-                box.setOrientation(LinearLayout.VERTICAL);
-                box.setPadding(dp(20), dp(16), dp(20), dp(8));
-                box.addView(text(tr("Настройки", "Settings"), 18, colText, true));
-                TextView info = text(statusText(s), 13, colSub, false);
-                info.setPadding(0, dp(10), 0, dp(12));
-                box.addView(info);
+        showSettings(false);
+    }
 
-                ScrollView scroll = new ScrollView(this);
-                scroll.addView(box);
-                AlertDialog dlg = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                    .setView(scroll)
-                    .setNegativeButton(tr("Закрыть", "Close"), null)
-                    .create();
+    private void showSettings(boolean bypassDebounce) {
+        if (!beginDialogOpen(bypassDebounce)) return;
+        Status s = snapshotCachedStatus();
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(16), dp(20), dp(8));
+        box.addView(text(tr("Настройки", "Settings"), 18, colText, true));
+        TextView info = text(statusText(s), 13, colSub, false);
+        info.setPadding(0, dp(10), 0, dp(12));
+        box.addView(info);
 
-                addSetting(box, tr("Триггер анимации", "Animation Trigger"), () -> { dlg.dismiss(); showTriggerModeDialog(); });
-                addSetting(box, tr("Обновить обои", "Refresh wallpaper"), () -> { dlg.dismiss(); refreshAutoWallpaper(); });
-                addSetting(box, tr("Перезапустить чтение касаний и службу", "Restart touch monitor / re-arm service"), () -> {
-                    dlg.dismiss();
-                    restartService();
-                });
-                addSetting(box, tr("Язык", "Language"), () -> {
-                    dlg.dismiss();
-                    LanguagePickerHelper.showLanguageDialog(this, this::recreate);
-                });
-                addSetting(box, tr("Открыть приветствие снова", "Re-open welcome screen"), () -> {
-                    dlg.dismiss();
-                    showWelcome();
-                });
-                addSetting(box, tr("📖 Инструкция", "📖 Guide"), () -> {
-                    dlg.dismiss();
-                    showInstructionDialog();
-                });
-                box.addView(createCreditsFooter(), new LinearLayout.LayoutParams(-1, -2));
-                dlg.show();
-            });
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(box);
+        AlertDialog dlg = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setView(scroll)
+            .setNegativeButton(tr("Закрыть", "Close"), null)
+            .create();
+
+        addSetting(box, tr("Триггер анимации", "Animation Trigger"), () -> {
+            if (activeDialog == dlg) activeDialog = null;
+            dlg.dismiss();
+            showTriggerModeDialog();
         });
+        addSetting(box, tr("Обновить обои", "Refresh wallpaper"), () -> {
+            if (activeDialog == dlg) activeDialog = null;
+            dlg.dismiss();
+            refreshAutoWallpaper();
+        });
+        addSetting(box, tr("Перезапустить чтение касаний и службу", "Restart touch monitor / re-arm service"), () -> {
+            if (activeDialog == dlg) activeDialog = null;
+            dlg.dismiss();
+            restartService();
+        });
+        addSetting(box, tr("Язык", "Language"), () -> {
+            if (activeDialog == dlg) activeDialog = null;
+            dlg.dismiss();
+            LanguagePickerHelper.showLanguageDialog(this, this::recreate);
+        });
+        addSetting(box, tr("Открыть приветствие снова", "Re-open welcome screen"), () -> {
+            if (activeDialog == dlg) activeDialog = null;
+            dlg.dismiss();
+            showWelcome();
+        });
+        addSetting(box, tr("📖 Инструкция", "📖 Guide"), () -> {
+            if (activeDialog == dlg) activeDialog = null;
+            dlg.dismiss();
+            showInstructionDialog();
+        });
+        box.addView(createCreditsFooter(), new LinearLayout.LayoutParams(-1, -2));
+        trackDialog(dlg, null);
+        dlg.show();
+
+        // Populate touchscreen/module version in background on first open without blocking UI.
+        if (cachedTouchscreen == null || cachedModuleVersion == null) {
+            warmStatusCacheAsync(() -> {
+                if (dlg.isShowing()) {
+                    info.setText(statusText(snapshotCachedStatus()));
+                }
+            });
+        }
     }
 
     /** Attribution moved out of the main header into Settings → About. */

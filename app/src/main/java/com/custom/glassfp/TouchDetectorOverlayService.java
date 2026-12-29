@@ -219,13 +219,38 @@ public class TouchDetectorOverlayService extends AccessibilityService {
                         onUnlocked();
                     } else {
                         syncMonitor(false);
-                        if (isLocked()) preShowIconOnWake(); else syncIconOverlay();
+                        if (isLocked()) {
+                            prepareStandbyOverlay();
+                            preShowIconOnWake();
+                        } else {
+                            syncIconOverlay();
+                        }
                     }
                 }
             }
         };
 
+    private volatile int cachedPosX = 540;
+    private volatile int cachedPosY = 1750;
+    private volatile int cachedTriggerMode = PrefsHelper.DEFAULT_TRIGGER_MODE;
+    private volatile boolean cachedCustomIconEnabled = false;
+    private volatile float cachedDensity = 2.625f;
+    private volatile boolean animConfigDirty = true;
+
+    private void refreshHotPrefsCache() {
+        try {
+            SharedPreferences sp = PrefsHelper.getPrefs(this);
+            cachedPosX = sp.getInt("pos_x", 540);
+            cachedPosY = sp.getInt("pos_y", 1750);
+            cachedTriggerMode = PrefsHelper.triggerMode(sp);
+            cachedCustomIconEnabled = sp.getInt("icon_type", LiquidDropView.ICON_NONE) != LiquidDropView.ICON_NONE;
+            cachedDensity = getResources().getDisplayMetrics().density;
+            animConfigDirty = true;
+        } catch (Throwable ignored) {}
+    }
+
     private final SharedPreferences.OnSharedPreferenceChangeListener iconPrefsListener = (sp, key) -> {
+        refreshHotPrefsCache();
         if (key == null || key.startsWith("icon_") || key.equals("custom_symbol")
             || key.equals("pos_x") || key.equals("pos_y")) {
             TouchDetectorOverlayService.this.uiHandler.post(() -> {
@@ -272,7 +297,7 @@ public class TouchDetectorOverlayService extends AccessibilityService {
     private long animGen = 0L;
     private Bitmap wallpaperCache;
 
-    private final Handler uiHandler = new Handler(Looper.getMainLooper());
+    private final Handler uiHandler = Handler.createAsync(Looper.getMainLooper());
     private final ExecutorService bgPool = Executors.newSingleThreadExecutor();
 
     private final Runnable lockscreenTimeoutRunnable = new Runnable() {
@@ -283,7 +308,12 @@ public class TouchDetectorOverlayService extends AccessibilityService {
                 uiHandler.postDelayed(this, 400L);
                 return;
             }
-            destroyOverlay("lockscreen-timeout");
+            if (isInteractiveDisplay() && isAttached && dropView != null) {
+                animActive = false;
+                dropView.setVisibility(View.INVISIBLE);
+            } else {
+                destroyOverlay("lockscreen-timeout");
+            }
         }
     };
 
@@ -327,13 +357,21 @@ public class TouchDetectorOverlayService extends AccessibilityService {
                         syncWallpaper();
                         break;
                     }
-                    destroyOverlay("screen-on-reset");
+                    if (!isLocked()) {
+                        destroyOverlay("screen-on-unlocked");
+                    } else if (isAttached && dropView != null) {
+                        animActive = false;
+                        dropView.setVisibility(View.INVISIBLE);
+                    }
                     resetState(isLocked());
                     syncMonitor(false);
+                    if (isLocked()) {
+                        prepareStandbyOverlay();
+                    }
                     if (prevLocked && recent) {
                         scannerTouched = true;
                         lastTouchMs = touchTime;
-                        onLockscreenTouch("screen-on-replay", false);
+                        onLockscreenTouch("screen-on-replay", false, System.nanoTime());
                     }
                     syncWallpaper();
                     break;
@@ -492,9 +530,17 @@ public class TouchDetectorOverlayService extends AccessibilityService {
         if (udfps == null || !udfps.isRunning()) {
             if (udfps != null) udfps.stop();
             final UdfpsSensorMonitor[] h = new UdfpsSensorMonitor[1];
-            h[0] = new UdfpsSensorMonitor(event -> uiHandler.post(() -> {
-                if (udfps == h[0]) onUdfpsEvent(event);
-            }));
+            h[0] = new UdfpsSensorMonitor(event -> {
+                final long eventNs = System.nanoTime();
+                Runnable r = () -> {
+                    if (udfps == h[0]) onUdfpsEvent(event, eventNs);
+                };
+                if (event == UdfpsSensorMonitor.Event.FINGER_DOWN || event == UdfpsSensorMonitor.Event.AUTH_SUCCEEDED) {
+                    uiHandler.postAtFrontOfQueue(r);
+                } else {
+                    uiHandler.post(r);
+                }
+            });
             udfps = h[0];
             udfps.start();
         }
@@ -573,7 +619,7 @@ public class TouchDetectorOverlayService extends AccessibilityService {
         syncMonitor(false);
     }
 
-    private void onUdfpsEvent(UdfpsSensorMonitor.Event event) {
+    private void onUdfpsEvent(UdfpsSensorMonitor.Event event, long eventNs) {
         if (event == UdfpsSensorMonitor.Event.FINGER_DOWN || event == UdfpsSensorMonitor.Event.AUTH_SUCCEEDED) {
             hideIconImmediately();
             if (event == UdfpsSensorMonitor.Event.AUTH_SUCCEEDED) {
@@ -610,7 +656,7 @@ public class TouchDetectorOverlayService extends AccessibilityService {
                     boolean lateStart = triggerGate.onUnlockTransition("late-auth-success", now, lateRunning);
                     logGate("late-auth-success", lateStart);
                     if (lateStart && !lateRunning) {
-                        playAnimation(false);
+                        playAnimation(false, eventNs, "late-auth-success");
                     }
                 } else {
                     Log.i(TAG, "late auth success ignored: unlock came from the bouncer");
@@ -625,31 +671,31 @@ public class TouchDetectorOverlayService extends AccessibilityService {
         lastTouchMs = now;
         if (event == UdfpsSensorMonitor.Event.FINGER_DOWN) unlockSrc.onScannerTouch(now);
         if (isScreenOn()) {
-            if (event == UdfpsSensorMonitor.Event.FINGER_DOWN) onLockscreenTouch("udfps-down", true);
-            else onLockscreenTouch("udfps-auth-succeeded", false);
+            if (event == UdfpsSensorMonitor.Event.FINGER_DOWN) onLockscreenTouch("udfps-down", true, eventNs);
+            else onLockscreenTouch("udfps-auth-succeeded", false, eventNs);
         }
     }
 
     private void onRootTouchDown(float x, float y) {
-        SharedPreferences sp = PrefsHelper.getPrefs(this);
-        int cx = sp.getInt("pos_x", 540);
-        int cy = sp.getInt("pos_y", 1750);
-        if (PrefsHelper.triggerMode(sp) != PrefsHelper.TRIGGER_HYBRID && !isCustomIconEnabled()) return;
-        float radius = PrefsHelper.computeScannerHitRadiusPx(getResources().getDisplayMetrics().density);
+        final long touchNs = System.nanoTime();
+        int cx = cachedPosX;
+        int cy = cachedPosY;
+        if (cachedTriggerMode != PrefsHelper.TRIGGER_HYBRID && !cachedCustomIconEnabled) return;
+        float radius = PrefsHelper.computeScannerHitRadiusPx(cachedDensity);
         if (Math.hypot(x - cx, y - cy) > radius) return;
-        uiHandler.post(() -> {
+        uiHandler.postAtFrontOfQueue(() -> {
             hideIconImmediately();
-            if (PrefsHelper.triggerMode(PrefsHelper.getPrefs(this)) != PrefsHelper.TRIGGER_HYBRID) return;
+            if (cachedTriggerMode != PrefsHelper.TRIGGER_HYBRID) return;
             if (!isLocked()) return;
             blockedByNonFp = false;
             scannerTouched = true;
             lastTouchMs = SystemClock.uptimeMillis();
             unlockSrc.onScannerTouch(lastTouchMs);
-            if (isScreenOn()) onLockscreenTouch("raw-touch-down", true);
+            if (isScreenOn()) onLockscreenTouch("raw-touch-down", true, touchNs);
         });
     }
 
-    private void onLockscreenTouch(String source, boolean downEdge) {
+    private void onLockscreenTouch(String source, boolean downEdge, long triggerNs) {
         long now = SystemClock.uptimeMillis();
         if (bouncerShown) {
             Log.i(TriggerGate.TAG, "magisk " + source + " ignored: bouncer shown");
@@ -673,7 +719,7 @@ public class TouchDetectorOverlayService extends AccessibilityService {
         }
         uiHandler.removeCallbacks(lockscreenTimeoutRunnable);
         uiHandler.postDelayed(lockscreenTimeoutRunnable, 1_800L);
-        playAnimation(true);
+        playAnimation(true, triggerNs, source);
     }
 
     private void onUnlocked() {
@@ -724,7 +770,7 @@ public class TouchDetectorOverlayService extends AccessibilityService {
             return;
         }
         if (startNew && !animActive) {
-            playAnimation(false);
+            playAnimation(false, System.nanoTime(), "unlock-transition");
             return;
         }
         destroyOverlay("unlock-no-recent-touch");
@@ -806,7 +852,10 @@ public class TouchDetectorOverlayService extends AccessibilityService {
                 uiHandler.removeCallbacks(endUnlockGrace);
             }
             startMonitor();
-            if (isScreenOn()) detectNonFingerprintEvent(event);
+            if (isScreenOn()) {
+                if (!isAttached) prepareStandbyOverlay();
+                detectNonFingerprintEvent(event);
+            }
         } else if (prevLocked && !unlockHandled) {
             onUnlocked();
             return;
@@ -816,7 +865,72 @@ public class TouchDetectorOverlayService extends AccessibilityService {
         else if (!iconSuppressed && iconOverlayView == null) syncIconOverlay();
     }
 
-    private void playAnimation(boolean requireLocked) {
+    private void applyConfigToDropView(LiquidDropView view) {
+        SharedPreferences prefs = PrefsHelper.getPrefs(this);
+        int cx = prefs.getInt("pos_x", 540);
+        int cy = prefs.getInt("pos_y", 1750);
+        int effectSize = PrefsHelper.effectSize(prefs);
+        int mode = prefs.getInt("anim_mode", LiquidDropView.MODE_EMOJI);
+        int[] screen = WallpaperExtractor.screenSize(this);
+        view.setPreviewMode(false);
+        view.setAnimMode(mode);
+        view.setEmojiTrail(prefs.getInt("emoji_trail", LiquidDropView.EMOJI_TRAIL_FAN));
+        view.setEmojiBurstSet(prefs.getString("emoji_burst_set", LiquidDropView.DEFAULT_EMOJI_SET));
+        PrefsHelper.applyTiming(this, view);
+        view.setSuppressAnimationIcon(true);
+        view.setGeometry(cx, cy, effectSize);
+        if (wallpaperCache != null && !wallpaperCache.isRecycled()) {
+            view.setBackground(wallpaperCache, screen[0], screen[1], 0, 0);
+        }
+        view.prewarm();
+        animConfigDirty = false;
+    }
+
+    /**
+     * Pre-creates and pre-attaches the animation overlay (INVISIBLE) while locked, with shader and
+     * emoji bitmaps pre-warmed, so a scanner touch only flips visibility and starts drawing.
+     */
+    private void prepareStandbyOverlay() {
+        if (wm == null || !connected || !isLocked() || !isScreenOn() || blockedByNonFp) return;
+        if (isAttached && dropView != null) {
+            if (animConfigDirty && !dropView.isRunning()) {
+                applyConfigToDropView(dropView);
+            }
+            return;
+        }
+        try {
+            LiquidDropView view = new LiquidDropView(this);
+            applyConfigToDropView(view);
+            view.setVisibility(View.INVISIBLE);
+
+            WindowManager.LayoutParams params = new WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                    | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                    | WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
+                    | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                    | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+                    | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+                PixelFormat.TRANSLUCENT);
+            params.gravity = Gravity.TOP | Gravity.START;
+            params.x = 0;
+            params.y = 0;
+            params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+
+            wm.addView(view, params);
+            dropView = view;
+            dropParams = params;
+            isAttached = true;
+        } catch (Throwable t) {
+            dropView = null;
+            dropParams = null;
+            isAttached = false;
+            Log.w(TAG, "prepareStandbyOverlay failed", t);
+        }
+    }
+
+    private void playAnimation(boolean requireLocked, long triggerNs, String triggerSource) {
         if (requireLocked && bouncerShown) return;
         if ((requireLocked && (!isScreenOn() || !isLocked())) || blockedByNonFp) return;
         lastAnimMs = SystemClock.uptimeMillis();
@@ -824,35 +938,23 @@ public class TouchDetectorOverlayService extends AccessibilityService {
         animActive = true;
 
         if (isAttached && dropView != null) {
+            hideIconImmediately();
+            if (animConfigDirty && !dropView.isRunning()) {
+                applyConfigToDropView(dropView);
+            }
+            dropView.setAlpha(1f);
+            if (dropView.getVisibility() != View.VISIBLE) {
+                dropView.setVisibility(View.VISIBLE);
+            }
+            dropView.recordTriggerForPerf(triggerNs, triggerSource, true);
             dropView.triggerDrop(() -> onAnimationDone(gen));
             return;
         }
 
-        SharedPreferences prefs = PrefsHelper.getPrefs(this);
         hideIconImmediately();
 
-        int cx = prefs.getInt("pos_x", 540);
-        int cy = prefs.getInt("pos_y", 1750);
-        int effectSize = PrefsHelper.effectSize(prefs);
-        int mode = prefs.getInt("anim_mode", LiquidDropView.MODE_EMOJI);
-
-        int[] screen = WallpaperExtractor.screenSize(this);
-        int screenW = screen[0], screenH = screen[1];
-        // Always full-screen: the effect-sized box clipped effects on its straight window edge.
-        int left = 0;
-        int top = 0;
-
         dropView = new LiquidDropView(this);
-        dropView.setPreviewMode(false);
-        dropView.setAnimMode(mode);
-        dropView.setEmojiTrail(prefs.getInt("emoji_trail", LiquidDropView.EMOJI_TRAIL_FAN));
-        dropView.setEmojiBurstSet(prefs.getString("emoji_burst_set", LiquidDropView.DEFAULT_EMOJI_SET));
-        PrefsHelper.applyTiming(this, dropView);
-        dropView.setSuppressAnimationIcon(true);
-        dropView.setGeometry(cx, cy, effectSize);
-        if (wallpaperCache != null && !wallpaperCache.isRecycled()) {
-            dropView.setBackground(wallpaperCache, screenW, screenH, left, top);
-        }
+        applyConfigToDropView(dropView);
 
         dropParams = new WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
@@ -865,13 +967,14 @@ public class TouchDetectorOverlayService extends AccessibilityService {
                 | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
             PixelFormat.TRANSLUCENT);
         dropParams.gravity = Gravity.TOP | Gravity.START;
-        dropParams.x = left;
-        dropParams.y = top;
+        dropParams.x = 0;
+        dropParams.y = 0;
         dropParams.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
 
         try {
             wm.addView(dropView, dropParams);
             isAttached = true;
+            dropView.recordTriggerForPerf(triggerNs, triggerSource, false);
             dropView.triggerDrop(() -> onAnimationDone(gen));
         } catch (Throwable t) {
             animActive = false;
@@ -885,10 +988,15 @@ public class TouchDetectorOverlayService extends AccessibilityService {
     private void onAnimationDone(long gen) {
         uiHandler.post(() -> {
             if (gen == animGen) {
-                destroyOverlay("animation-done");
-                if (isLocked() && isInteractiveDisplay() && !iconSuccessHidden) {
-                    // If the finger is still down, the release event or watchdog restores the icon.
-                    if (!iconSuppressed) syncIconOverlay();
+                if (isLocked() && isInteractiveDisplay()) {
+                    // Keep the overlay warm in standby for instant re-trigger while locked.
+                    animActive = false;
+                    if (dropView != null) {
+                        dropView.setVisibility(View.INVISIBLE);
+                    }
+                    if (!iconSuccessHidden && !iconSuppressed) syncIconOverlay();
+                } else {
+                    destroyOverlay("animation-done");
                 }
             }
         });
@@ -936,6 +1044,7 @@ public class TouchDetectorOverlayService extends AccessibilityService {
         observedPrefs = PrefsHelper.getPrefs(this);
         observedPrefs.registerOnSharedPreferenceChangeListener(iconPrefsListener);
         iconConfigSignature = currentIconSignature();
+        refreshHotPrefsCache();
     }
 
     private void hideIconImmediately() {
