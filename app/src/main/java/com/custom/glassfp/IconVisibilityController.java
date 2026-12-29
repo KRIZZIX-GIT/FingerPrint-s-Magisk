@@ -110,6 +110,15 @@ public final class IconVisibilityController {
         return Math.max(0L, d);
     }
 
+    /** Screen turned off while locked: prepare the icon to be visible for the next wake. */
+    public void onScreenOffWhileLocked(long now) {
+        if (!locked || bouncer) return;
+        successHidden = false;
+        suppressed = false;
+        fingerDown = false;
+        restoreAt = -1L;
+    }
+
     public boolean isSuppressed() { return suppressed; }
     public boolean isBouncerShown() { return bouncer; }
     public boolean isFingerDown() { return fingerDown; }

@@ -1,6 +1,5 @@
 package com.custom.glassfp;
 
-import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.Dialog;
 import android.content.Context;
@@ -14,18 +13,17 @@ import android.os.SystemClock;
 import android.text.TextUtils;
 import android.util.Log;
 import android.util.TypedValue;
+import android.view.Choreographer;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
-import android.view.animation.LinearInterpolator;
 import android.widget.AbsListView;
 import android.widget.BaseAdapter;
 import android.widget.FrameLayout;
 import android.widget.GridView;
 import android.widget.HorizontalScrollView;
-import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -33,8 +31,10 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Full-height catalog with lazily built, recycled cards (GridView). Cards show cached static
- * thumbnails rendered off the main thread; only the selected card hosts a live LiquidDropView.
+ * Full-height catalog with lazily built, recycled cards (GridView). Every visible card owns a
+ * lightweight LiquidDropView that draws its animation through the normal hardware-accelerated
+ * onDraw path (a frozen frame at progress 0.45, or a slow ~15 fps loop while the grid is idle).
+ * The selected card plays its loop at full speed. Only the ~12-15 cards on screen exist.
  */
 public final class AnimationCatalogDialog {
     public interface OnSelect {
@@ -43,6 +43,10 @@ public final class AnimationCatalogDialog {
 
     private static final String TAG = "GlassFP-Catalog";
     private static final int ACCENT = 0xFFB8D4FF;
+    static final float FROZEN_PROGRESS = 0.45f;
+    private static final long SLOW_FRAME_MS = 66L;   // ~15 fps for non-selected cards
+    private static final long LIVE_FRAME_MS = 16L;   // selected card
+    private static final long LOOP_MS = 1800L;
 
     private final Activity activity;
     private final boolean ru;
@@ -50,17 +54,27 @@ public final class AnimationCatalogDialog {
     private final OnSelect listener;
     private final Dialog dialog;
     private final List<TextView> filters = new ArrayList<>();
-    private final AnimationThumbnailRenderer thumbs;
     private final Adapter adapter = new Adapter();
     private GridView grid;
-    private ValueAnimator ticker;
-    private LiquidDropView liveView;
-    private int liveId = -1;
-    private long lastTick = 0L;
+    private boolean scrolling = false;
+    private boolean ticking = false;
+    private long lastSlowTick = 0L;
+    private long lastLiveTick = 0L;
     private long openStartMs = 0L;
+    private boolean firstFrameLogged = false;
     private int selected;
     private AnimationCatalog.Category category = null;
     private List<AnimationCatalog.Entry> shown = new ArrayList<>();
+    private final int emojiTrail;
+    private final String emojiSet;
+
+    private final Choreographer.FrameCallback frameCallback = new Choreographer.FrameCallback() {
+        @Override public void doFrame(long frameTimeNanos) {
+            if (!ticking) return;
+            tick();
+            if (ticking) Choreographer.getInstance().postFrameCallback(this);
+        }
+    };
 
     public AnimationCatalogDialog(Activity activity, boolean russian, int selected, Bitmap wallpaper, OnSelect listener) {
         this.activity = activity;
@@ -68,7 +82,9 @@ public final class AnimationCatalogDialog {
         this.selected = AnimationCatalog.findById(selected).id;
         this.wallpaper = wallpaper;
         this.listener = listener;
-        this.thumbs = new AnimationThumbnailRenderer(activity);
+        SharedPreferences prefs = PrefsHelper.getPrefs(activity);
+        this.emojiTrail = prefs.getInt("emoji_trail", LiquidDropView.EMOJI_TRAIL_FAN);
+        this.emojiSet = prefs.getString("emoji_burst_set", LiquidDropView.DEFAULT_EMOJI_SET);
         this.dialog = new Dialog(activity, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar);
         build();
     }
@@ -170,10 +186,10 @@ public final class AnimationCatalogDialog {
         grid.setClipToPadding(false);
         grid.setAdapter(adapter);
         grid.setOnScrollListener(new AbsListView.OnScrollListener() {
-            @Override public void onScrollStateChanged(AbsListView view, int scrollState) {}
-            @Override public void onScroll(AbsListView view, int first, int visible, int total) {
-                attachLiveToSelected();
+            @Override public void onScrollStateChanged(AbsListView view, int scrollState) {
+                scrolling = scrollState != AbsListView.OnScrollListener.SCROLL_STATE_IDLE;
             }
+            @Override public void onScroll(AbsListView view, int first, int visible, int total) {}
         });
         root.addView(grid, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
@@ -189,32 +205,47 @@ public final class AnimationCatalogDialog {
             w.setDimAmount(0.65f);
         }
 
-        ticker = ValueAnimator.ofFloat(0f, 1f);
-        ticker.setDuration(1800L);
-        ticker.setRepeatCount(ValueAnimator.INFINITE);
-        ticker.setInterpolator(new LinearInterpolator());
-        ticker.addUpdateListener(a -> {
-            long now = SystemClock.uptimeMillis();
-            if (now - lastTick < 33L) return;
-            lastTick = now;
-            if (liveView == null || liveView.getParent() == null) return;
-            float f = (Float) a.getAnimatedValue();
-            float progress = Math.min(0.995f, 0.02f + f / 0.88f * 0.96f);
-            liveView.setThumbnailProgress(progress);
-        });
         dialog.setOnShowListener(d -> {
-            ticker.start();
-            requestThumbnails();
+            ticking = true;
+            Choreographer.getInstance().postFrameCallback(frameCallback);
         });
         dialog.setOnDismissListener(d -> {
-            ticker.cancel();
-            detachLive();
-            thumbs.close();
+            ticking = false;
+            Choreographer.getInstance().removeFrameCallback(frameCallback);
         });
+    }
+
+    private void tick() {
+        if (grid == null) return;
+        long now = SystemClock.uptimeMillis();
+        boolean slow = !scrolling && now - lastSlowTick >= SLOW_FRAME_MS;
+        boolean live = now - lastLiveTick >= LIVE_FRAME_MS;
+        if (!slow && !live) return;
+        if (slow) lastSlowTick = now;
+        if (live) lastLiveTick = now;
+        float phase = (now % LOOP_MS) / (float) LOOP_MS;
+        float progress = Math.min(0.995f, 0.02f + phase / 0.88f * 0.96f);
+        for (int i = 0; i < grid.getChildCount(); i++) {
+            Object tag = grid.getChildAt(i).getTag();
+            if (!(tag instanceof Holder)) continue;
+            Holder h = (Holder) tag;
+            if (h.id == selected) {
+                if (live) h.thumb.setThumbnailProgress(progress);
+            } else if (slow) {
+                // Offset phases so neighbouring cards are not all at the same frame.
+                float p = (phase + (h.id % 7) * 0.13f) % 1f;
+                h.thumb.setThumbnailProgress(Math.min(0.995f, 0.02f + p / 0.88f * 0.96f));
+            }
+        }
+        if (!firstFrameLogged) {
+            firstFrameLogged = true;
+            Log.i(TAG, "animation catalog first animated frame after " + (now - openStartMs) + " ms");
+        }
     }
 
     public void show() {
         openStartMs = SystemClock.uptimeMillis();
+        firstFrameLogged = false;
         dialog.show();
         Window w = dialog.getWindow();
         if (w != null) {
@@ -224,13 +255,7 @@ public final class AnimationCatalogDialog {
         int index = indexOf(selected);
         if (index >= 0) {
             final int pos = index;
-            grid.post(() -> {
-                grid.setSelection(pos);
-                grid.post(() -> {
-                    attachLiveToSelected();
-                    Log.i(TAG, "animation catalog first frame after " + (SystemClock.uptimeMillis() - openStartMs) + " ms");
-                });
-            });
+            grid.post(() -> grid.setSelection(pos));
         }
         grid.post(() -> Log.i(TAG, "animation catalog shown in " + (SystemClock.uptimeMillis() - openStartMs) + " ms"));
     }
@@ -242,30 +267,6 @@ public final class AnimationCatalogDialog {
     private int indexOf(int id) {
         for (int i = 0; i < shown.size(); i++) if (shown.get(i).id == id) return i;
         return -1;
-    }
-
-    private int thumbSize() {
-        android.util.DisplayMetrics dm = activity.getResources().getDisplayMetrics();
-        int card = (dm.widthPixels - dp(16) - dp(24)) / 3 - dp(8);
-        return Math.max(96, Math.min(256, card));
-    }
-
-    private void requestThumbnails() {
-        int px = thumbSize();
-        // Selected first, then the rest in catalog order.
-        List<Integer> order = new ArrayList<>();
-        order.add(selected);
-        for (AnimationCatalog.Entry e : AnimationCatalog.all()) if (e.id != selected) order.add(e.id);
-        int[] ids = new int[order.size()];
-        for (int i = 0; i < ids.length; i++) ids[i] = order.get(i);
-        thumbs.request(ids, px, wallpaper, (id, bmp) -> {
-            if (!dialog.isShowing()) return;
-            for (int i = 0; i < grid.getChildCount(); i++) {
-                View child = grid.getChildAt(i);
-                Object tag = child.getTag();
-                if (tag instanceof Holder && ((Holder) tag).id == id) ((Holder) tag).image.setImageBitmap(bmp);
-            }
-        });
     }
 
     private void updateFilters() {
@@ -282,10 +283,8 @@ public final class AnimationCatalogDialog {
     }
 
     private void populate() {
-        detachLive();
         shown = new ArrayList<>(AnimationCatalog.filter(category));
         adapter.notifyDataSetChanged();
-        grid.post(this::attachLiveToSelected);
     }
 
     private void select(int id) {
@@ -293,54 +292,14 @@ public final class AnimationCatalogDialog {
         SharedPreferences prefs = PrefsHelper.getPrefs(activity);
         prefs.edit().putInt("anim_mode", id).apply();
         PrefsHelper.mirrorCriticalToDeviceProtected(activity);
-        detachLive();
         adapter.notifyDataSetChanged();
-        grid.post(this::attachLiveToSelected);
         if (listener != null) listener.onSelect(id);
-    }
-
-    private void detachLive() {
-        if (liveView != null && liveView.getParent() instanceof ViewGroup) {
-            ((ViewGroup) liveView.getParent()).removeView(liveView);
-        }
-    }
-
-    /** Moves the single live preview view into the selected card if it is currently on screen. */
-    private void attachLiveToSelected() {
-        if (grid == null) return;
-        Holder target = null;
-        for (int i = 0; i < grid.getChildCount(); i++) {
-            Object tag = grid.getChildAt(i).getTag();
-            if (tag instanceof Holder && ((Holder) tag).id == selected) {
-                target = (Holder) tag;
-                break;
-            }
-        }
-        if (target == null) {
-            detachLive();
-            return;
-        }
-        if (liveView == null) {
-            liveView = new LiquidDropView(activity);
-            liveView.setThumbnailMode(true);
-            if (wallpaper != null && !wallpaper.isRecycled()) liveView.setThumbnailWallpaper(wallpaper);
-            liveView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        }
-        if (liveId != selected) {
-            liveView.setAnimMode(selected);
-            liveId = selected;
-        }
-        if (liveView.getParent() != target.preview) {
-            detachLive();
-            target.preview.addView(liveView, 0, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        }
     }
 
     private static final class Holder {
         int id = -1;
         FrameLayout preview;
-        ImageView image;
+        LiquidDropView thumb;
         GradientDrawable border;
         TextView name;
         TextView badge;
@@ -365,10 +324,15 @@ public final class AnimationCatalogDialog {
         preview.setClipToOutline(true);
         preview.setPadding(dp(2), dp(2), dp(2), dp(2));
 
-        ImageView image = new ImageView(activity);
-        image.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        preview.addView(image, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        LiquidDropView thumb = new LiquidDropView(activity);
+        thumb.setThumbnailMode(true);
+        thumb.setEmojiTrail(emojiTrail);
+        thumb.setEmojiBurstSet(emojiSet);
+        thumb.setThumbnailProgress(FROZEN_PROGRESS);
+        if (wallpaper != null && !wallpaper.isRecycled()) thumb.setThumbnailWallpaper(wallpaper);
+        thumb.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        thumb.setClickable(false);
+        preview.addView(thumb, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         TextView badge = label("FULL", 9, Color.WHITE, true);
         badge.setPadding(dp(5), dp(2), dp(5), dp(2));
@@ -399,7 +363,7 @@ public final class AnimationCatalogDialog {
         box.setFocusable(true);
 
         h.preview = preview;
-        h.image = image;
+        h.thumb = thumb;
         h.border = border;
         h.name = name;
         h.badge = badge;
@@ -416,14 +380,13 @@ public final class AnimationCatalogDialog {
             View box = convertView != null ? convertView : createCard();
             Holder h = (Holder) box.getTag();
             AnimationCatalog.Entry entry = shown.get(position);
-            if (h.id == selected && liveView != null && liveView.getParent() == h.preview && entry.id != selected) {
-                detachLive();
+            if (h.id != entry.id) {
+                h.id = entry.id;
+                h.thumb.setAnimMode(entry.id);
+                h.thumb.setThumbnailProgress(FROZEN_PROGRESS);
             }
-            h.id = entry.id;
             h.name.setText(entry.title(ru));
             h.badge.setVisibility(entry.fullscreen ? View.VISIBLE : View.GONE);
-            Bitmap bmp = AnimationThumbnailRenderer.cached(entry.id, thumbSize(), wallpaper);
-            h.image.setImageBitmap(bmp);
             boolean on = entry.id == selected;
             h.border.setStroke(on ? dp(2.5f) : dp(1), on ? Color.WHITE : 0xFF2B2E36);
             box.setContentDescription(entry.title(ru) + ", " + entry.category.title(ru));

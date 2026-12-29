@@ -507,6 +507,27 @@ public class LiquidDropView extends View {
 private boolean animActive = false;
     private long animStartNs = 0L;
     private Runnable onAnimEnd;
+    /** Overlapping animation instances (oldest first); each keeps its own start time. */
+    private final long[] instanceStarts = new long[AnimationInstances.MAX_INSTANCES];
+    private int instanceCount = 0;
+    private final AnimationTiming.Frame instanceFrame = new AnimationTiming.Frame();
+    private long lastTriggerUptimeMs = -1L;
+
+    public int activeInstanceCount() { return instanceCount; }
+
+    private void addInstance(long startNs) {
+        if (instanceCount == AnimationInstances.MAX_INSTANCES) {
+            System.arraycopy(instanceStarts, 1, instanceStarts, 0, AnimationInstances.MAX_INSTANCES - 1);
+            instanceCount--;
+        }
+        instanceStarts[instanceCount++] = startNs;
+        animStartNs = startNs;
+    }
+
+    private float baseDurationMs() {
+        return AnimationCatalog.isNewEffect(animMode) ? 1_350f
+            : (animMode == MODE_FULLSCREEN) ? 1_150f : 1_050f;
+    }
 
     public LiquidDropView(Context context) {
         super(context);
@@ -840,10 +861,20 @@ private boolean animActive = false;
     }
 
     public void triggerDrop(Runnable onEnd) {
+        // One physical touch can be reported twice (e.g. DOWN + OUTSIDE): ignore the duplicate.
+        long nowUp = android.os.SystemClock.uptimeMillis();
+        if (animActive && instanceCount > 0 && lastTriggerUptimeMs >= 0L
+            && nowUp - lastTriggerUptimeMs < AnimationInstances.DEBOUNCE_MS) {
+            if (onEnd != null) onAnimEnd = onEnd;
+            return;
+        }
+        lastTriggerUptimeMs = nowUp;
         cancelRevealAnimation();
+        // Re-trigger: start a new instance right away while older ones keep finishing.
+        if (!animActive) instanceCount = 0;
         animActive = true;
-        animStartNs = System.nanoTime();
-        onAnimEnd = onEnd;
+        addInstance(System.nanoTime());
+        if (onEnd != null || instanceCount == 1) onAnimEnd = onEnd;
 
         if (!isPreviewMode && iconType != ICON_NONE) {
             popAnimator = ValueAnimator.ofFloat(1f, 1.32f);
@@ -871,9 +902,10 @@ private boolean animActive = false;
     }
 
     public void onUnlockTransition() {
-        if (!animActive) {
+        if (!animActive || instanceCount == 0) {
             animActive = true;
-            animStartNs = System.nanoTime();
+            instanceCount = 0;
+            addInstance(System.nanoTime());
         }
         hideIdleIconDuringTouch = true;
         idleRevealAlpha = 0f;
@@ -907,14 +939,20 @@ private boolean animActive = false;
         }
         shader.setFloatUniform("uHasBg", hasRealBg ? 1f : 0f);
 
-        float baseDurationNs = AnimationCatalog.isNewEffect(animMode) ? 1_350_000_000f
-            : (animMode == MODE_FULLSCREEN) ? 1_150_000_000f : 1_050_000_000f;
-        float elapsedMs = (System.nanoTime() - animStartNs) / 1_000_000f;
-        AnimationTiming.computeFrame(elapsedMs, baseDurationNs / 1_000_000f, animSpeedMultiplier,
-            tailMode, tailDelayMs, timingFrame);
-        float progress = timingFrame.progress;
-        float frameAlpha = timingFrame.alpha;
-        if (timingFrame.finished) {
+        float baseDurationMs = baseDurationMs();
+        long nowNs = System.nanoTime();
+        if (instanceCount == 0) addInstance(animStartNs > 0L ? animStartNs : nowNs);
+
+        // Drop finished instances (keep order, oldest first).
+        int alive = 0;
+        for (int i = 0; i < instanceCount; i++) {
+            float elapsedMs = (nowNs - instanceStarts[i]) / 1_000_000f;
+            AnimationTiming.computeFrame(elapsedMs, baseDurationMs, animSpeedMultiplier,
+                tailMode, tailDelayMs, instanceFrame);
+            if (!instanceFrame.finished) instanceStarts[alive++] = instanceStarts[i];
+        }
+        instanceCount = alive;
+        if (instanceCount == 0) {
             animActive = false;
             hideIdleIconDuringTouch = false;
             touchPopScale = 1f;
@@ -927,6 +965,16 @@ private boolean animActive = false;
             return;
         }
 
+        if (!bgShaderBound) {
+            Bitmap dummy = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888);
+            dummy.eraseColor(0xFF101C28);
+            currentBgShader = new BitmapShader(dummy, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+            shader.setInputShader("uBg", currentBgShader);
+            extraBgDirty = true;
+            bgShaderBound = true;
+        }
+        shader.setFloatUniform("uHasBg", hasRealBg ? 1f : 0f);
+
         float maxDistX = Math.max(centerX, w - centerX);
         float maxDistY = Math.max(centerY, h - centerY);
         float screenMaxRadius = (float) Math.hypot(maxDistX, maxDistY) * 1.05f;
@@ -937,27 +985,35 @@ private boolean animActive = false;
         shader.setFloatUniform("uStartRadius", startRadius);
         shader.setFloatUniform("uLocalMaxRadius", localMaxRadius);
         shader.setFloatUniform("uScreenMaxRadius", screenMaxRadius);
-        shader.setFloatUniform("uProgress", progress);
         shader.setFloatUniform("uMode", (float) animMode);
 
-        int fadeLayer = -1;
-        if (frameAlpha < 0.999f) {
-            fadeLayer = canvas.saveLayerAlpha(0f, 0f, (float) w, (float) h, Math.round(frameAlpha * 255f));
-        }
-        if (AnimationCatalog.isNewEffect(animMode)) {
-            drawExtra(canvas, w, h, progress);
-        } else {
-            canvas.drawRect(0f, 0f, (float) w, (float) h, paint);
+        boolean newEffect = AnimationCatalog.isNewEffect(animMode);
+        for (int i = 0; i < instanceCount; i++) {
+            float elapsedMs = (nowNs - instanceStarts[i]) / 1_000_000f;
+            AnimationTiming.computeFrame(elapsedMs, baseDurationMs, animSpeedMultiplier,
+                tailMode, tailDelayMs, instanceFrame);
+            float progress = instanceFrame.progress;
+            float frameAlpha = instanceFrame.alpha;
+            shader.setFloatUniform("uProgress", progress);
+
+            int fadeLayer = -1;
+            if (frameAlpha < 0.999f) {
+                fadeLayer = canvas.saveLayerAlpha(0f, 0f, (float) w, (float) h, Math.round(frameAlpha * 255f));
+            }
+            if (newEffect) {
+                drawExtra(canvas, w, h, progress);
+            } else {
+                canvas.drawRect(0f, 0f, (float) w, (float) h, paint);
+            }
+            if (animMode == MODE_EMOJI) {
+                drawEmojiBurstParticles(canvas, progress);
+            }
+            if (fadeLayer >= 0) canvas.restoreToCount(fadeLayer);
         }
 
         // Рисуем кастомный значок/GIF поверх волны с плавным pop-fade, чтобы он не перекрывался шейдером
         drawCustomIcon(canvas);
 
-        if (animMode == MODE_EMOJI) {
-            drawEmojiBurstParticles(canvas, progress);
-        }
-
-        if (fadeLayer >= 0) canvas.restoreToCount(fadeLayer);
         postInvalidateOnAnimation();
     }
 
@@ -1149,10 +1205,9 @@ private boolean animActive = false;
 
     @Override
     public boolean onTouchEvent(MotionEvent event) {
-        if (!isPreviewMode) {
+        if (!isPreviewMode || thumbnailMode) {
             return false;
         }
-        if (animActive) return false;
 
         if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
             float dx = event.getX() - centerX;
