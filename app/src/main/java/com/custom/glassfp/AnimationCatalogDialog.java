@@ -7,12 +7,12 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.Color;
-import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.os.SystemClock;
 import android.text.TextUtils;
+import android.util.Log;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -20,21 +20,28 @@ import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
 import android.view.animation.LinearInterpolator;
+import android.widget.AbsListView;
+import android.widget.BaseAdapter;
 import android.widget.FrameLayout;
+import android.widget.GridView;
 import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.util.ArrayList;
 import java.util.List;
 
-/** Full-height catalog with live, locally rendered animation previews. */
+/**
+ * Full-height catalog with lazily built, recycled cards (GridView). Cards show cached static
+ * thumbnails rendered off the main thread; only the selected card hosts a live LiquidDropView.
+ */
 public final class AnimationCatalogDialog {
     public interface OnSelect {
         void onSelect(int mode);
     }
 
+    private static final String TAG = "GlassFP-Catalog";
     private static final int ACCENT = 0xFFB8D4FF;
 
     private final Activity activity;
@@ -42,22 +49,18 @@ public final class AnimationCatalogDialog {
     private final Bitmap wallpaper;
     private final OnSelect listener;
     private final Dialog dialog;
-    private final List<Card> cards = new ArrayList<>();
     private final List<TextView> filters = new ArrayList<>();
-    private final Rect visibleRect = new Rect();
-    private LinearLayout grid;
-    private ScrollView scroll;
+    private final AnimationThumbnailRenderer thumbs;
+    private final Adapter adapter = new Adapter();
+    private GridView grid;
     private ValueAnimator ticker;
+    private LiquidDropView liveView;
+    private int liveId = -1;
     private long lastTick = 0L;
+    private long openStartMs = 0L;
     private int selected;
     private AnimationCatalog.Category category = null;
-
-    private static final class Card {
-        int id;
-        FrameLayout preview;
-        LiquidDropView view;
-        GradientDrawable border;
-    }
+    private List<AnimationCatalog.Entry> shown = new ArrayList<>();
 
     public AnimationCatalogDialog(Activity activity, boolean russian, int selected, Bitmap wallpaper, OnSelect listener) {
         this.activity = activity;
@@ -65,6 +68,7 @@ public final class AnimationCatalogDialog {
         this.selected = AnimationCatalog.findById(selected).id;
         this.wallpaper = wallpaper;
         this.listener = listener;
+        this.thumbs = new AnimationThumbnailRenderer(activity);
         this.dialog = new Dialog(activity, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar);
         build();
     }
@@ -113,8 +117,7 @@ public final class AnimationCatalogDialog {
         header.setPadding(dp(4), 0, 0, dp(10));
         LinearLayout titles = new LinearLayout(activity);
         titles.setOrientation(LinearLayout.VERTICAL);
-        TextView title = label(ru ? "Каталог анимаций" : "Animation Catalog", 20, Color.WHITE, true);
-        titles.addView(title);
+        titles.addView(label(ru ? "Каталог анимаций" : "Animation Catalog", 20, Color.WHITE, true));
         titles.addView(label(ru ? "Нажмите на анимацию, чтобы выбрать её" : "Tap an animation to select it",
             12, 0xFFA8ADB8, false));
         header.addView(titles, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -144,7 +147,7 @@ public final class AnimationCatalogDialog {
                 category = index == 0 ? null : AnimationCatalog.Category.values()[index - 1];
                 updateFilters();
                 populate();
-                scroll.scrollTo(0, 0);
+                grid.setSelection(0);
             });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36));
             lp.rightMargin = dp(8);
@@ -156,13 +159,23 @@ public final class AnimationCatalogDialog {
         fs.bottomMargin = dp(10);
         root.addView(filterScroll, fs);
 
-        scroll = new ScrollView(activity);
-        scroll.setVerticalScrollBarEnabled(false);
-        scroll.setClipToPadding(false);
-        grid = new LinearLayout(activity);
-        grid.setOrientation(LinearLayout.VERTICAL);
-        scroll.addView(grid, new ScrollView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        grid = new GridView(activity);
+        grid.setNumColumns(3);
+        grid.setVerticalScrollBarEnabled(false);
+        grid.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);
+        grid.setHorizontalSpacing(0);
+        grid.setVerticalSpacing(0);
+        grid.setSelector(new ColorDrawable(Color.TRANSPARENT));
+        grid.setCacheColorHint(Color.TRANSPARENT);
+        grid.setClipToPadding(false);
+        grid.setAdapter(adapter);
+        grid.setOnScrollListener(new AbsListView.OnScrollListener() {
+            @Override public void onScrollStateChanged(AbsListView view, int scrollState) {}
+            @Override public void onScroll(AbsListView view, int first, int visible, int total) {
+                attachLiveToSelected();
+            }
+        });
+        root.addView(grid, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         updateFilters();
         populate();
@@ -184,48 +197,75 @@ public final class AnimationCatalogDialog {
             long now = SystemClock.uptimeMillis();
             if (now - lastTick < 33L) return;
             lastTick = now;
+            if (liveView == null || liveView.getParent() == null) return;
             float f = (Float) a.getAnimatedValue();
-            // Leave a short pause between loops.
             float progress = Math.min(0.995f, 0.02f + f / 0.88f * 0.96f);
-            for (int i = 0; i < cards.size(); i++) {
-                Card c = cards.get(i);
-                if (c.view.isShown() && c.view.getGlobalVisibleRect(visibleRect)) {
-                    c.view.setThumbnailProgress(progress);
-                }
-            }
+            liveView.setThumbnailProgress(progress);
         });
-        dialog.setOnShowListener(d -> ticker.start());
+        dialog.setOnShowListener(d -> {
+            ticker.start();
+            requestThumbnails();
+        });
         dialog.setOnDismissListener(d -> {
             ticker.cancel();
-            cards.clear();
-            grid.removeAllViews();
+            detachLive();
+            thumbs.close();
         });
     }
 
     public void show() {
+        openStartMs = SystemClock.uptimeMillis();
         dialog.show();
         Window w = dialog.getWindow();
         if (w != null) {
             android.util.DisplayMetrics dm = activity.getResources().getDisplayMetrics();
             w.setLayout(dm.widthPixels - dp(16), Math.round(dm.heightPixels * 0.90f));
         }
-        for (int i = 0; i < cards.size(); i++) {
-            Card c = cards.get(i);
-            if (c.id == selected) {
-                final View target = (View) c.preview.getParent();
-                scroll.post(() -> {
-                    Rect r = new Rect();
-                    target.getDrawingRect(r);
-                    scroll.offsetDescendantRectToMyCoords(target, r);
-                    if (r.bottom > scroll.getHeight()) scroll.scrollTo(0, Math.max(0, r.top - dp(8)));
+        int index = indexOf(selected);
+        if (index >= 0) {
+            final int pos = index;
+            grid.post(() -> {
+                grid.setSelection(pos);
+                grid.post(() -> {
+                    attachLiveToSelected();
+                    Log.i(TAG, "animation catalog first frame after " + (SystemClock.uptimeMillis() - openStartMs) + " ms");
                 });
-                break;
-            }
+            });
         }
+        grid.post(() -> Log.i(TAG, "animation catalog shown in " + (SystemClock.uptimeMillis() - openStartMs) + " ms"));
     }
 
     public void dismiss() {
         if (dialog.isShowing()) dialog.dismiss();
+    }
+
+    private int indexOf(int id) {
+        for (int i = 0; i < shown.size(); i++) if (shown.get(i).id == id) return i;
+        return -1;
+    }
+
+    private int thumbSize() {
+        android.util.DisplayMetrics dm = activity.getResources().getDisplayMetrics();
+        int card = (dm.widthPixels - dp(16) - dp(24)) / 3 - dp(8);
+        return Math.max(96, Math.min(256, card));
+    }
+
+    private void requestThumbnails() {
+        int px = thumbSize();
+        // Selected first, then the rest in catalog order.
+        List<Integer> order = new ArrayList<>();
+        order.add(selected);
+        for (AnimationCatalog.Entry e : AnimationCatalog.all()) if (e.id != selected) order.add(e.id);
+        int[] ids = new int[order.size()];
+        for (int i = 0; i < ids.length; i++) ids[i] = order.get(i);
+        thumbs.request(ids, px, wallpaper, (id, bmp) -> {
+            if (!dialog.isShowing()) return;
+            for (int i = 0; i < grid.getChildCount(); i++) {
+                View child = grid.getChildAt(i);
+                Object tag = child.getTag();
+                if (tag instanceof Holder && ((Holder) tag).id == id) ((Holder) tag).image.setImageBitmap(bmp);
+            }
+        });
     }
 
     private void updateFilters() {
@@ -242,106 +282,156 @@ public final class AnimationCatalogDialog {
     }
 
     private void populate() {
-        grid.removeAllViews();
-        cards.clear();
-        List<AnimationCatalog.Entry> list = AnimationCatalog.filter(category);
-        for (int start = 0; start < list.size(); start += 3) {
-            LinearLayout row = new LinearLayout(activity);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            for (int col = 0; col < 3; col++) {
-                int index = start + col;
-                View child = index < list.size() ? createCard(list.get(index)) : new View(activity);
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-                lp.leftMargin = dp(4);
-                lp.rightMargin = dp(4);
-                lp.bottomMargin = dp(10);
-                row.addView(child, lp);
-            }
-            grid.addView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        detachLive();
+        shown = new ArrayList<>(AnimationCatalog.filter(category));
+        adapter.notifyDataSetChanged();
+        grid.post(this::attachLiveToSelected);
+    }
+
+    private void select(int id) {
+        selected = id;
+        SharedPreferences prefs = PrefsHelper.getPrefs(activity);
+        prefs.edit().putInt("anim_mode", id).apply();
+        PrefsHelper.mirrorCriticalToDeviceProtected(activity);
+        detachLive();
+        adapter.notifyDataSetChanged();
+        grid.post(this::attachLiveToSelected);
+        if (listener != null) listener.onSelect(id);
+    }
+
+    private void detachLive() {
+        if (liveView != null && liveView.getParent() instanceof ViewGroup) {
+            ((ViewGroup) liveView.getParent()).removeView(liveView);
         }
     }
 
-    private View createCard(AnimationCatalog.Entry entry) {
-        final Card card = new Card();
-        card.id = entry.id;
+    /** Moves the single live preview view into the selected card if it is currently on screen. */
+    private void attachLiveToSelected() {
+        if (grid == null) return;
+        Holder target = null;
+        for (int i = 0; i < grid.getChildCount(); i++) {
+            Object tag = grid.getChildAt(i).getTag();
+            if (tag instanceof Holder && ((Holder) tag).id == selected) {
+                target = (Holder) tag;
+                break;
+            }
+        }
+        if (target == null) {
+            detachLive();
+            return;
+        }
+        if (liveView == null) {
+            liveView = new LiquidDropView(activity);
+            liveView.setThumbnailMode(true);
+            if (wallpaper != null && !wallpaper.isRecycled()) liveView.setThumbnailWallpaper(wallpaper);
+            liveView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        }
+        if (liveId != selected) {
+            liveView.setAnimMode(selected);
+            liveId = selected;
+        }
+        if (liveView.getParent() != target.preview) {
+            detachLive();
+            target.preview.addView(liveView, 0, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+    }
 
+    private static final class Holder {
+        int id = -1;
+        FrameLayout preview;
+        ImageView image;
+        GradientDrawable border;
+        TextView name;
+        TextView badge;
+    }
+
+    private View createCard() {
+        Holder h = new Holder();
         LinearLayout box = new LinearLayout(activity);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setGravity(Gravity.CENTER_HORIZONTAL);
+        box.setPadding(dp(4), 0, dp(4), dp(10));
 
         FrameLayout preview = new FrameLayout(activity) {
             @Override protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
                 super.onMeasure(widthMeasureSpec, widthMeasureSpec);
             }
         };
-        GradientDrawable dark = new GradientDrawable();
-        dark.setColor(0xFF08090C);
+        GradientDrawable dark = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+            new int[]{0xFF1A2233, 0xFF08090C});
         dark.setCornerRadius(dp(16));
         preview.setBackground(dark);
         preview.setClipToOutline(true);
         preview.setPadding(dp(2), dp(2), dp(2), dp(2));
 
-        LiquidDropView view = new LiquidDropView(activity);
-        view.setAnimMode(entry.id);
-        view.setThumbnailMode(true);
-        if (wallpaper != null && !wallpaper.isRecycled()) {
-            view.setThumbnailWallpaper(wallpaper);
-        }
-        view.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        preview.addView(view, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        ImageView image = new ImageView(activity);
+        image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        preview.addView(image, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        if (entry.fullscreen) {
-            TextView badge = label("FULL", 9, Color.WHITE, true);
-            badge.setPadding(dp(5), dp(2), dp(5), dp(2));
-            GradientDrawable bb = new GradientDrawable();
-            bb.setColor(0xCC252A35);
-            bb.setCornerRadius(dp(6));
-            badge.setBackground(bb);
-            FrameLayout.LayoutParams bl = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.TOP | Gravity.END);
-            bl.topMargin = dp(6);
-            bl.rightMargin = dp(6);
-            preview.addView(badge, bl);
-        }
+        TextView badge = label("FULL", 9, Color.WHITE, true);
+        badge.setPadding(dp(5), dp(2), dp(5), dp(2));
+        GradientDrawable bb = new GradientDrawable();
+        bb.setColor(0xCC252A35);
+        bb.setCornerRadius(dp(6));
+        badge.setBackground(bb);
+        FrameLayout.LayoutParams bl = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            Gravity.TOP | Gravity.END);
+        bl.topMargin = dp(6);
+        bl.rightMargin = dp(6);
+        preview.addView(badge, bl);
 
         GradientDrawable border = new GradientDrawable();
         border.setColor(Color.TRANSPARENT);
         border.setCornerRadius(dp(16));
         preview.setForeground(border);
 
-        card.preview = preview;
-        card.view = view;
-        card.border = border;
-        styleCard(card);
-
         box.addView(preview, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        TextView name = label(entry.title(ru), 11.5f, 0xFFE6E8EE, false);
+        TextView name = label("", 11.5f, 0xFFE6E8EE, false);
         name.setGravity(Gravity.CENTER_HORIZONTAL);
         name.setMaxLines(2);
         name.setMinLines(2);
         name.setEllipsize(TextUtils.TruncateAt.END);
         name.setPadding(dp(1), dp(5), dp(1), 0);
         box.addView(name, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        box.setContentDescription(entry.title(ru) + ", " + entry.category.title(ru));
         box.setClickable(true);
         box.setFocusable(true);
-        box.setOnClickListener(v -> {
-            selected = entry.id;
-            SharedPreferences prefs = PrefsHelper.getPrefs(activity);
-            prefs.edit().putInt("anim_mode", entry.id).apply();
-            PrefsHelper.mirrorCriticalToDeviceProtected(activity);
-            for (Card c : cards) styleCard(c);
-            if (listener != null) listener.onSelect(entry.id);
-        });
-        cards.add(card);
+
+        h.preview = preview;
+        h.image = image;
+        h.border = border;
+        h.name = name;
+        h.badge = badge;
+        box.setTag(h);
         return box;
     }
 
-    private void styleCard(Card c) {
-        boolean on = c.id == selected;
-        c.border.setStroke(on ? dp(2.5f) : dp(1), on ? Color.WHITE : 0xFF2B2E36);
-        c.preview.setSelected(on);
+    private final class Adapter extends BaseAdapter {
+        @Override public int getCount() { return shown.size(); }
+        @Override public Object getItem(int position) { return shown.get(position); }
+        @Override public long getItemId(int position) { return shown.get(position).id; }
+
+        @Override public View getView(int position, View convertView, ViewGroup parent) {
+            View box = convertView != null ? convertView : createCard();
+            Holder h = (Holder) box.getTag();
+            AnimationCatalog.Entry entry = shown.get(position);
+            if (h.id == selected && liveView != null && liveView.getParent() == h.preview && entry.id != selected) {
+                detachLive();
+            }
+            h.id = entry.id;
+            h.name.setText(entry.title(ru));
+            h.badge.setVisibility(entry.fullscreen ? View.VISIBLE : View.GONE);
+            Bitmap bmp = AnimationThumbnailRenderer.cached(entry.id, thumbSize(), wallpaper);
+            h.image.setImageBitmap(bmp);
+            boolean on = entry.id == selected;
+            h.border.setStroke(on ? dp(2.5f) : dp(1), on ? Color.WHITE : 0xFF2B2E36);
+            box.setContentDescription(entry.title(ru) + ", " + entry.category.title(ru));
+            box.setSelected(on);
+            final int id = entry.id;
+            box.setOnClickListener(v -> select(id));
+            return box;
+        }
     }
 
     private TextView label(String text, float sp, int color, boolean medium) {

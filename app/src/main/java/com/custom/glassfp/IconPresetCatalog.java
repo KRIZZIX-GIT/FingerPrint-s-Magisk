@@ -15,7 +15,8 @@ import java.util.List;
 
 /**
  * Built-in 100% opaque circular icons (each fully covers the stock lockscreen icon).
- * 0-7 ROM-style fingerprint prints, 8-13 cyber / gaming emblems, 14-19 art & symbols.
+ * 0-7 ROM-style fingerprint prints, 8-13 cyber / gaming emblems, 14-19 art & symbols,
+ * 20-29 more ROM styles, 30-34 cyber emblems, 35-39 art & symbols.
  */
 public final class IconPresetCatalog {
     public static final class Entry {
@@ -40,7 +41,7 @@ public final class IconPresetCatalog {
     public static final int CAT_ROM = 0;
     public static final int CAT_GAMING = 1;
     public static final int CAT_ART = 2;
-    public static final int COUNT = 20;
+    public static final int COUNT = 40;
 
     private static final List<Entry> ENTRIES;
     static {
@@ -65,6 +66,26 @@ public final class IconPresetCatalog {
         l.add(new Entry(17, "Атомная орбита", "Atomic Orbit", CAT_ART));
         l.add(new Entry(18, "Инь-ян", "Yin-Yang", CAT_ART));
         l.add(new Entry(19, "Полярная звезда", "Polaris Star", CAT_ART));
+        l.add(new Entry(20, "Realme GT", "Realme GT", CAT_ROM));
+        l.add(new Entry(21, "Honor Magic", "Honor Magic", CAT_ROM));
+        l.add(new Entry(22, "Asus ROG Ally", "Asus ROG Ally", CAT_ROM));
+        l.add(new Entry(23, "Sony Xperia", "Sony Xperia", CAT_ROM));
+        l.add(new Entry(24, "Motorola Hello", "Motorola Hello", CAT_ROM));
+        l.add(new Entry(25, "Meizu Flyme", "Meizu Flyme", CAT_ROM));
+        l.add(new Entry(26, "Nubia", "Nubia", CAT_ROM));
+        l.add(new Entry(27, "Vivo OriginOS 5", "Vivo OriginOS 5", CAT_ROM));
+        l.add(new Entry(28, "Huawei HarmonyOS NEXT", "Huawei HarmonyOS NEXT", CAT_ROM));
+        l.add(new Entry(29, "iQOO", "iQOO", CAT_ROM));
+        l.add(new Entry(30, "Гербовый щит", "Shield Crest", CAT_GAMING));
+        l.add(new Entry(31, "Микросхема", "Circuit Chip", CAT_GAMING));
+        l.add(new Entry(32, "Радар", "Radar Sweep", CAT_GAMING));
+        l.add(new Entry(33, "Волк (геометрия)", "Geometric Wolf", CAT_GAMING));
+        l.add(new Entry(34, "Дракон (геометрия)", "Geometric Dragon", CAT_GAMING));
+        l.add(new Entry(35, "Пламя", "Flame", CAT_ART));
+        l.add(new Entry(36, "Снежинка", "Snowflake", CAT_ART));
+        l.add(new Entry(37, "Солнце", "Sun", CAT_ART));
+        l.add(new Entry(38, "Планета с кольцом", "Ringed Planet", CAT_ART));
+        l.add(new Entry(39, "Спираль галактики", "Galaxy Spiral", CAT_ART));
         ENTRIES = Collections.unmodifiableList(l);
     }
 
@@ -142,7 +163,10 @@ public final class IconPresetCatalog {
         static final int[] BASE = {
             0xFF111318, 0xFF0B1324, 0xFF0A0D12, 0xFF12100E, 0xFF000000, 0xFFF2F2F2, 0xFF0E0D0B, 0xFF0A0A0C,
             0xFF1B2129, 0xFF120608, 0xFF1A2226, 0xFF081433, 0xFF0B0C0E, 0xFF150B24, 0xFF14143A, 0xFF0A1A45,
-            0xFF2A0F2A, 0xFF05060C, 0xFF101014, 0xFF0C0D14
+            0xFF2A0F2A, 0xFF05060C, 0xFF101014, 0xFF0C0D14,
+            0xFF111111, 0xFF0C1424, 0xFF0A0A0A, 0xFF101418, 0xFF0B1A2E, 0xFF0E1B2C, 0xFF120A0A, 0xFF0A1630,
+            0xFF0C1220, 0xFF101014, 0xFF1A1408, 0xFF07131A, 0xFF0B1220, 0xFF160C0E, 0xFF1C0A06, 0xFF0A1830,
+            0xFF1E3A6E, 0xFF0B1026, 0xFF07051A, 0xFF0A0A1E
         };
 
         public void draw(Canvas c, int id, float cx, float cy, float radius, float opacity) {
@@ -520,7 +544,6 @@ public final class IconPresetCatalog {
                     paint.setShader(null);
                     break;
                 case 19: // Polaris Star
-                default:
                     gradientDisc(c, 0xFF171A2A, 0xFF07080E);
                     ring(c, 0.92f, 0xFF3A3F55, 0.02f, 1f);
                     // Minor diagonal points (silver).
@@ -547,6 +570,305 @@ public final class IconPresetCatalog {
                     }
                     fill(0xFFFFFFFF, 1f);
                     c.drawCircle(0f, 0f, 0.07f, paint);
+                    break;
+                case 20: // Realme GT: yellow diagonal band with bold fingerprint
+                    gradientDisc(c, 0xFF1C1C1C, 0xFF080808);
+                    tmp.reset();
+                    tmp.moveTo(-1f, 0.30f); tmp.lineTo(0.30f, -1f); tmp.lineTo(0.62f, -1f); tmp.lineTo(-1f, 0.62f); tmp.close();
+                    fill(0xFFFFD400, 1f);
+                    c.drawPath(tmp, paint);
+                    tmp.reset();
+                    tmp.moveTo(-1f, 0.74f); tmp.lineTo(0.74f, -1f); tmp.lineTo(0.84f, -1f); tmp.lineTo(-1f, 0.84f); tmp.close();
+                    fill(0xFFFFD400, 1f);
+                    c.drawPath(tmp, paint);
+                    finger(c, 0xFFFFFFFF, 0xFFFFE45C, 0.060f, 0.80f);
+                    break;
+                case 21: // Honor Magic: iridescent ring + soft fingerprint
+                    gradientDisc(c, 0xFF16264A, 0xFF070B16);
+                    paint.setStyle(Paint.Style.STROKE);
+                    paint.setStrokeWidth(0.09f);
+                    paint.setShader(new android.graphics.SweepGradient(0f, 0f,
+                        new int[]{0xFF7C5CFF, 0xFF3FD8FF, 0xFFFF7AD9, 0xFFFFC46B, 0xFF7C5CFF}, null));
+                    paint.setAlpha(Math.round(255 * alpha));
+                    c.drawCircle(0f, 0f, 0.86f, paint);
+                    paint.setShader(null);
+                    finger(c, 0xFFE6ECFF, 0xFFB9C8FF, 0.050f, 0.66f);
+                    break;
+                case 22: // Asus ROG Ally: red angular slash frame
+                    gradientDisc(c, 0xFF1A1A1A, 0xFF050505);
+                    stroke(0xFFFF1F3D, 0.06f, 1f);
+                    c.drawLine(-0.80f, 0.62f, -0.30f, -0.78f, paint);
+                    c.drawLine(-0.30f, -0.78f, 0.10f, -0.62f, paint);
+                    c.drawLine(0.80f, -0.62f, 0.30f, 0.78f, paint);
+                    c.drawLine(0.30f, 0.78f, -0.10f, 0.62f, paint);
+                    finger(c, 0xFFFF4D63, 0xFFFFFFFF, 0.052f, 0.66f);
+                    break;
+                case 23: // Sony Xperia: thin silver ring, minimal fingerprint, blue accent dot
+                    gradientDisc(c, 0xFF1B232B, 0xFF0A0D10);
+                    ring(c, 0.88f, 0xFFB8C2CC, 0.018f, 1f);
+                    finger(c, 0xFFE8EEF4, 0xFFAEBBC8, 0.040f, 0.72f);
+                    fill(0xFF2F8CFF, 1f);
+                    c.drawCircle(0f, 0.74f, 0.05f, paint);
+                    break;
+                case 24: // Motorola Hello: blue disc with white fingerprint and smile arc
+                    gradientDisc(c, 0xFF1E5BD8, 0xFF0B2A6B);
+                    finger(c, 0xFFFFFFFF, 0xFFD6E4FF, 0.058f, 0.74f);
+                    stroke(0xFFFFFFFF, 0.05f, 1f);
+                    oval.set(-0.34f, 0.40f, 0.34f, 0.86f);
+                    c.drawArc(oval, 20f, 140f, false, paint);
+                    break;
+                case 25: // Meizu Flyme: rounded squircle tile with cyan fingerprint
+                    fill(0xFF15304A, 1f);
+                    oval.set(-0.80f, -0.80f, 0.80f, 0.80f);
+                    c.drawRoundRect(oval, 0.34f, 0.34f, paint);
+                    stroke(0xFF3ED0F0, 0.03f, 1f);
+                    c.drawRoundRect(oval, 0.34f, 0.34f, paint);
+                    finger(c, 0xFF7FE6FF, 0xFFFFFFFF, 0.052f, 0.66f);
+                    break;
+                case 26: // Nubia: red ring with segmented ticks
+                    gradientDisc(c, 0xFF2A0E0E, 0xFF0A0404);
+                    ring(c, 0.88f, 0xFFE0202A, 0.05f, 1f);
+                    for (int k = 0; k < 24; k++) {
+                        double a = k * Math.PI / 12.0;
+                        stroke(0xFFFF6A70, 0.025f, 1f);
+                        c.drawLine((float) Math.cos(a) * 0.74f, (float) Math.sin(a) * 0.74f,
+                            (float) Math.cos(a) * 0.80f, (float) Math.sin(a) * 0.80f, paint);
+                    }
+                    finger(c, 0xFFFFFFFF, 0xFFFFB3B6, 0.052f, 0.62f);
+                    break;
+                case 27: // Vivo OriginOS 5: blue gradient with orbit arc
+                    gradientDisc(c, 0xFF1B4FD8, 0xFF06143A);
+                    stroke(0xFF8FD3FF, 0.035f, 1f);
+                    oval.set(-0.86f, -0.40f, 0.86f, 0.40f);
+                    int so = c.save();
+                    c.rotate(-25f);
+                    c.drawOval(oval, paint);
+                    c.restoreToCount(so);
+                    finger(c, 0xFFFFFFFF, 0xFFBFE6FF, 0.054f, 0.66f);
+                    break;
+                case 28: // Huawei HarmonyOS NEXT: petal-like ring of dots
+                    gradientDisc(c, 0xFF16203A, 0xFF070A14);
+                    for (int k = 0; k < 8; k++) {
+                        double a = k * Math.PI / 4.0 - Math.PI / 2;
+                        fill(k % 2 == 0 ? 0xFF4C8DFF : 0xFF8FB8FF, 1f);
+                        c.drawCircle((float) Math.cos(a) * 0.80f, (float) Math.sin(a) * 0.80f, 0.075f, paint);
+                    }
+                    finger(c, 0xFFFFFFFF, 0xFFC9DAFF, 0.052f, 0.64f);
+                    break;
+                case 29: // iQOO: orange/black racing stripes with fingerprint
+                    gradientDisc(c, 0xFF1A1A1E, 0xFF060608);
+                    fill(0xFFFF7A00, 1f);
+                    c.drawRect(-1f, -0.95f, -0.62f, 0.95f, paint);
+                    c.drawRect(0.62f, -0.95f, 1f, 0.95f, paint);
+                    fill(0xFFFFC266, 1f);
+                    c.drawRect(-0.56f, -0.95f, -0.48f, 0.95f, paint);
+                    c.drawRect(0.48f, -0.95f, 0.56f, 0.95f, paint);
+                    finger(c, 0xFFFFFFFF, 0xFFFFA640, 0.056f, 0.62f);
+                    break;
+                case 30: // Shield crest
+                    gradientDisc(c, 0xFF2A2410, 0xFF0A0804);
+                    tmp.reset();
+                    tmp.moveTo(0f, -0.82f); tmp.lineTo(0.66f, -0.58f); tmp.lineTo(0.60f, 0.18f);
+                    tmp.quadTo(0.48f, 0.62f, 0f, 0.84f);
+                    tmp.quadTo(-0.48f, 0.62f, -0.60f, 0.18f);
+                    tmp.lineTo(-0.66f, -0.58f); tmp.close();
+                    fill(0xFFD9A93A, 1f);
+                    c.drawPath(tmp, paint);
+                    int sh = c.save();
+                    c.scale(0.82f, 0.82f);
+                    c.drawPath(tmp, paint);
+                    c.restoreToCount(sh);
+                    tmp.reset();
+                    tmp.moveTo(0f, -0.66f); tmp.lineTo(0.52f, -0.46f); tmp.lineTo(0.47f, 0.14f);
+                    tmp.quadTo(0.38f, 0.50f, 0f, 0.68f);
+                    tmp.quadTo(-0.38f, 0.50f, -0.47f, 0.14f);
+                    tmp.lineTo(-0.52f, -0.46f); tmp.close();
+                    fill(0xFF1B2A52, 1f);
+                    c.drawPath(tmp, paint);
+                    star(c, 0f, -0.02f, 0.36f, 0.15f, 5, 0xFFFFE08A);
+                    break;
+                case 31: // Circuit chip
+                    gradientDisc(c, 0xFF0E2A22, 0xFF040C0A);
+                    stroke(0xFF35E0A0, 0.035f, 1f);
+                    for (int k = -2; k <= 2; k++) {
+                        float o = k * 0.16f;
+                        c.drawLine(o, -0.42f, o, -0.86f, paint);
+                        c.drawLine(o, 0.42f, o, 0.86f, paint);
+                        c.drawLine(-0.42f, o, -0.86f, o, paint);
+                        c.drawLine(0.42f, o, 0.86f, o, paint);
+                    }
+                    fill(0xFF123D30, 1f);
+                    oval.set(-0.44f, -0.44f, 0.44f, 0.44f);
+                    c.drawRoundRect(oval, 0.08f, 0.08f, paint);
+                    stroke(0xFF7CFFD0, 0.035f, 1f);
+                    c.drawRoundRect(oval, 0.08f, 0.08f, paint);
+                    fill(0xFF7CFFD0, 1f);
+                    oval.set(-0.20f, -0.20f, 0.20f, 0.20f);
+                    c.drawRect(oval, paint);
+                    fill(0xFF0A1F18, 1f);
+                    c.drawCircle(-0.32f, -0.32f, 0.04f, paint);
+                    break;
+                case 32: // Radar sweep
+                    gradientDisc(c, 0xFF06202A, 0xFF020A0E);
+                    for (int k = 1; k <= 3; k++) ring(c, k * 0.28f, 0xFF1F8F7A, 0.018f, 1f);
+                    stroke(0xFF1F8F7A, 0.014f, 1f);
+                    c.drawLine(-0.9f, 0f, 0.9f, 0f, paint);
+                    c.drawLine(0f, -0.9f, 0f, 0.9f, paint);
+                    paint.setStyle(Paint.Style.FILL);
+                    paint.setShader(new android.graphics.SweepGradient(0f, 0f,
+                        new int[]{0x003CFFB0, 0x003CFFB0, 0xCC3CFFB0, 0x003CFFB0}, new float[]{0f, 0.70f, 0.98f, 1f}));
+                    paint.setAlpha(Math.round(255 * alpha));
+                    c.drawCircle(0f, 0f, 0.84f, paint);
+                    paint.setShader(null);
+                    stroke(0xFFB8FFE6, 0.03f, 1f);
+                    c.drawLine(0f, 0f, 0.80f, -0.22f, paint);
+                    fill(0xFFFFD166, 1f);
+                    c.drawCircle(0.42f, 0.36f, 0.06f, paint);
+                    fill(0xFFFF6B6B, 1f);
+                    c.drawCircle(-0.30f, -0.48f, 0.05f, paint);
+                    break;
+                case 33: // Geometric wolf head
+                    gradientDisc(c, 0xFF1A2740, 0xFF070B14);
+                    facet(c, new float[]{-0.62f, -0.20f, -0.50f, -0.86f, -0.16f, -0.46f}, 0xFF8FA3BF);
+                    facet(c, new float[]{0.62f, -0.20f, 0.50f, -0.86f, 0.16f, -0.46f}, 0xFF8FA3BF);
+                    facet(c, new float[]{-0.62f, -0.20f, -0.16f, -0.46f, 0f, -0.30f, -0.30f, 0.10f}, 0xFFC5D2E4);
+                    facet(c, new float[]{0.62f, -0.20f, 0.16f, -0.46f, 0f, -0.30f, 0.30f, 0.10f}, 0xFFA9BAD1);
+                    facet(c, new float[]{-0.62f, -0.20f, -0.30f, 0.10f, -0.22f, 0.46f, 0f, 0.30f}, 0xFFDDE5F0);
+                    facet(c, new float[]{0.62f, -0.20f, 0.30f, 0.10f, 0.22f, 0.46f, 0f, 0.30f}, 0xFFB7C6DA);
+                    facet(c, new float[]{-0.22f, 0.46f, 0f, 0.30f, 0.22f, 0.46f, 0f, 0.82f}, 0xFFE9EEF6);
+                    facet(c, new float[]{-0.12f, 0.50f, 0.12f, 0.50f, 0f, 0.64f}, 0xFF1A1E28);
+                    facet(c, new float[]{-0.40f, -0.02f, -0.16f, 0.04f, -0.30f, 0.12f}, 0xFF35E8FF);
+                    facet(c, new float[]{0.40f, -0.02f, 0.16f, 0.04f, 0.30f, 0.12f}, 0xFF35E8FF);
+                    break;
+                case 34: // Geometric dragon head
+                    gradientDisc(c, 0xFF2A0C10, 0xFF0A0304);
+                    facet(c, new float[]{-0.30f, -0.40f, -0.70f, -0.84f, -0.52f, -0.30f}, 0xFFE0B15A);
+                    facet(c, new float[]{0.30f, -0.40f, 0.70f, -0.84f, 0.52f, -0.30f}, 0xFFE0B15A);
+                    facet(c, new float[]{-0.56f, -0.36f, 0f, -0.56f, 0.56f, -0.36f, 0.46f, 0.10f, 0f, 0.30f, -0.46f, 0.10f}, 0xFFD8342A);
+                    facet(c, new float[]{-0.46f, 0.10f, 0f, 0.30f, 0.46f, 0.10f, 0.30f, 0.50f, 0f, 0.78f, -0.30f, 0.50f}, 0xFFB0201C);
+                    facet(c, new float[]{-0.40f, -0.16f, -0.14f, -0.10f, -0.28f, 0.02f}, 0xFFFFD54A);
+                    facet(c, new float[]{0.40f, -0.16f, 0.14f, -0.10f, 0.28f, 0.02f}, 0xFFFFD54A);
+                    facet(c, new float[]{-0.16f, 0.46f, -0.08f, 0.58f, -0.12f, 0.40f}, 0xFFFFF1C8);
+                    facet(c, new float[]{0.16f, 0.46f, 0.08f, 0.58f, 0.12f, 0.40f}, 0xFFFFF1C8);
+                    stroke(0xFFFFC266, 0.025f, 1f);
+                    c.drawLine(0f, -0.50f, 0f, 0.20f, paint);
+                    break;
+                case 35: // Flame
+                    gradientDisc(c, 0xFF3A1208, 0xFF100402);
+                    tmp.reset();
+                    tmp.moveTo(0f, -0.86f);
+                    tmp.cubicTo(0.10f, -0.50f, 0.62f, -0.36f, 0.56f, 0.16f);
+                    tmp.cubicTo(0.52f, 0.58f, 0.26f, 0.80f, 0f, 0.82f);
+                    tmp.cubicTo(-0.30f, 0.80f, -0.58f, 0.56f, -0.56f, 0.14f);
+                    tmp.cubicTo(-0.54f, -0.16f, -0.30f, -0.30f, -0.26f, -0.56f);
+                    tmp.cubicTo(-0.14f, -0.40f, -0.06f, -0.30f, -0.04f, -0.10f);
+                    tmp.cubicTo(0.02f, -0.40f, -0.06f, -0.62f, 0f, -0.86f);
+                    tmp.close();
+                    fill(0xFFFF6A1A, 1f);
+                    c.drawPath(tmp, paint);
+                    tmp.reset();
+                    tmp.moveTo(0.02f, -0.30f);
+                    tmp.cubicTo(0.30f, -0.02f, 0.34f, 0.30f, 0.20f, 0.52f);
+                    tmp.cubicTo(0.10f, 0.68f, -0.16f, 0.68f, -0.24f, 0.50f);
+                    tmp.cubicTo(-0.34f, 0.28f, -0.18f, 0.06f, -0.10f, -0.10f);
+                    tmp.cubicTo(-0.04f, 0.02f, 0.00f, 0.04f, 0.02f, -0.30f);
+                    tmp.close();
+                    fill(0xFFFFD24A, 1f);
+                    c.drawPath(tmp, paint);
+                    tmp.reset();
+                    tmp.moveTo(0f, 0.16f);
+                    tmp.cubicTo(0.16f, 0.34f, 0.12f, 0.58f, 0f, 0.62f);
+                    tmp.cubicTo(-0.14f, 0.58f, -0.16f, 0.36f, 0f, 0.16f);
+                    tmp.close();
+                    fill(0xFFFFF6D0, 1f);
+                    c.drawPath(tmp, paint);
+                    break;
+                case 36: // Snowflake
+                    gradientDisc(c, 0xFF123258, 0xFF061224);
+                    for (int k = 0; k < 6; k++) {
+                        int s = c.save();
+                        c.rotate(k * 60f);
+                        stroke(0xFFE6F6FF, 0.05f, 1f);
+                        c.drawLine(0f, 0f, 0f, -0.80f, paint);
+                        stroke(0xFFB8E4FF, 0.04f, 1f);
+                        c.drawLine(0f, -0.46f, -0.18f, -0.62f, paint);
+                        c.drawLine(0f, -0.46f, 0.18f, -0.62f, paint);
+                        c.drawLine(0f, -0.66f, -0.12f, -0.78f, paint);
+                        c.drawLine(0f, -0.66f, 0.12f, -0.78f, paint);
+                        c.restoreToCount(s);
+                    }
+                    fill(0xFFFFFFFF, 1f);
+                    c.drawCircle(0f, 0f, 0.09f, paint);
+                    break;
+                case 37: // Sun
+                    gradientDisc(c, 0xFF3D6FD1, 0xFF142A66);
+                    for (int k = 0; k < 12; k++) {
+                        int s = c.save();
+                        c.rotate(k * 30f);
+                        tmp.reset();
+                        tmp.moveTo(-0.07f, -0.56f); tmp.lineTo(0f, -0.86f); tmp.lineTo(0.07f, -0.56f); tmp.close();
+                        fill(0xFFFFC83D, 1f);
+                        c.drawPath(tmp, paint);
+                        c.restoreToCount(s);
+                    }
+                    fill(0xFFFFB300, 1f);
+                    c.drawCircle(0f, 0f, 0.48f, paint);
+                    fill(0xFFFFE082, 1f);
+                    c.drawCircle(0f, 0f, 0.36f, paint);
+                    fill(0xFFFFF3C4, 1f);
+                    c.drawCircle(-0.10f, -0.10f, 0.12f, paint);
+                    break;
+                case 38: // Ringed planet
+                    gradientDisc(c, 0xFF1A1448, 0xFF050414);
+                    fill(0xFFFFFFFF, 1f);
+                    c.drawCircle(-0.62f, -0.58f, 0.025f, paint);
+                    c.drawCircle(0.66f, -0.40f, 0.02f, paint);
+                    c.drawCircle(0.58f, 0.62f, 0.025f, paint);
+                    c.drawCircle(-0.55f, 0.60f, 0.018f, paint);
+                    int rp = c.save();
+                    c.rotate(-22f);
+                    stroke(0xFFE8C98A, 0.07f, 1f);
+                    oval.set(-0.92f, -0.26f, 0.92f, 0.26f);
+                    c.drawArc(oval, 180f, 180f, false, paint);
+                    c.restoreToCount(rp);
+                    fill(0xFFE08A4A, 1f);
+                    c.drawCircle(0f, 0f, 0.46f, paint);
+                    int pb = c.save();
+                    c.clipPath(disc);
+                    fill(0xFFC46A32, 1f);
+                    c.drawRect(-0.5f, -0.16f, 0.5f, -0.06f, paint);
+                    c.drawRect(-0.5f, 0.08f, 0.5f, 0.18f, paint);
+                    fill(0xFFF2B27A, 1f);
+                    c.drawCircle(-0.14f, -0.18f, 0.10f, paint);
+                    c.restoreToCount(pb);
+                    rp = c.save();
+                    c.rotate(-22f);
+                    stroke(0xFFFFE2A8, 0.07f, 1f);
+                    c.drawArc(oval, 0f, 180f, false, paint);
+                    c.restoreToCount(rp);
+                    break;
+                case 39: // Galaxy spiral
+                    gradientDisc(c, 0xFF1C1248, 0xFF04030E);
+                    fill(0xFFFFFFFF, 1f);
+                    c.drawCircle(-0.70f, 0.30f, 0.02f, paint);
+                    c.drawCircle(0.62f, -0.62f, 0.022f, paint);
+                    c.drawCircle(0.70f, 0.50f, 0.018f, paint);
+                    c.drawCircle(-0.50f, -0.66f, 0.02f, paint);
+                    for (int arm = 0; arm < 2; arm++) {
+                        for (int k = 0; k < 26; k++) {
+                            float t = k / 25f;
+                            double a = arm * Math.PI + t * Math.PI * 1.6;
+                            float rr = 0.10f + t * 0.74f;
+                            float x = (float) Math.cos(a) * rr, y = (float) Math.sin(a) * rr * 0.72f;
+                            fill(arm == 0 ? 0xFFB9A0FF : 0xFF7FD8FF, 1f);
+                            c.drawCircle(x, y, 0.075f * (1f - t * 0.6f), paint);
+                        }
+                    }
+                    glow(c, 0xFFFFE6A8, 0.30f, 0.9f);
+                    fill(0xFFFFF4D6, 1f);
+                    c.drawCircle(0f, 0f, 0.11f, paint);
+                    break;
+                default:
                     break;
             }
             c.restoreToCount(save);

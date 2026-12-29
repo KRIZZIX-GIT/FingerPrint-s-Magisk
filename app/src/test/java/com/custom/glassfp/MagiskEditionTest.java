@@ -352,7 +352,7 @@ public class MagiskEditionTest {
             assertEquals(anims[i], AnimationCatalog.findById(46 + i).en);
             assertTrue(AnimationCatalog.isNewEffect(46 + i));
         }
-        assertEquals(20, IconPresetCatalog.all().size());
+        assertEquals(40, IconPresetCatalog.all().size());
         for (int id = 0; id < 20; id++) assertEquals(id, IconPresetCatalog.findById(id).id);
         String[] icons = {"Pixel Obsidian", "One UI Midnight", "HyperOS Onyx", "OnePlus McLaren", "Nothing Dot Black",
             "Nothing Dot White", "Leica Ultra Gold", "Touch ID Crimson", "Arc Reactor", "Crimson Iris", "Tactical HUD",
@@ -361,9 +361,9 @@ public class MagiskEditionTest {
         for (int i = 0; i < icons.length; i++) assertEquals(icons[i], IconPresetCatalog.findById(i).en);
         int[] cats = new int[3];
         for (IconPresetCatalog.Entry e : IconPresetCatalog.all()) cats[e.category]++;
-        assertEquals(8, cats[IconPresetCatalog.CAT_ROM]);
-        assertEquals(6, cats[IconPresetCatalog.CAT_GAMING]);
-        assertEquals(6, cats[IconPresetCatalog.CAT_ART]);
+        assertEquals(18, cats[IconPresetCatalog.CAT_ROM]);
+        assertEquals(11, cats[IconPresetCatalog.CAT_GAMING]);
+        assertEquals(11, cats[IconPresetCatalog.CAT_ART]);
         String src = ExtraAnimationShader.SOURCE;
         for (int m = 11; m <= 99; m++) assertTrue("shader mode " + m, src.contains("m == " + m + ")"));
     }
@@ -393,15 +393,15 @@ public class MagiskEditionTest {
 
     @Test
     public void opaqueIconCatalogHasSixteenIconsAndFallback() {
-        assertEquals(20, IconPresetCatalog.all().size());
+        assertEquals(40, IconPresetCatalog.all().size());
         java.util.Set<Integer> ids = new java.util.HashSet<>();
         for (IconPresetCatalog.Entry e : IconPresetCatalog.all()) assertTrue(ids.add(e.id));
         for (int id = 0; id < 20; id++) assertTrue(ids.contains(id));
-        for (int bad : new int[]{20, 21, 25, 27, 28, -1, 999, Integer.MAX_VALUE, Integer.MIN_VALUE}) {
+        for (int bad : new int[]{40, 41, 45, 47, 48, -1, 999, Integer.MAX_VALUE, Integer.MIN_VALUE}) {
             assertEquals(0, IconPresetCatalog.normalizeId(bad));
             assertEquals(0, IconPresetCatalog.findById(bad).id);
         }
-        assertEquals(20, IconPresetCatalog.Renderer.BASE.length);
+        assertEquals(40, IconPresetCatalog.Renderer.BASE.length);
         for (int c : IconPresetCatalog.Renderer.BASE) {
             assertEquals("opaque base", 0xFF, (c >>> 24) & 0xFF);
         }
@@ -445,8 +445,8 @@ public class MagiskEditionTest {
 
     @Test
     public void diverseOpaqueIconCatalogHasTwentyIcons() {
-        assertEquals(20, IconPresetCatalog.all().size());
-        assertEquals(20, IconPresetCatalog.COUNT);
+        assertEquals(40, IconPresetCatalog.all().size());
+        assertEquals(40, IconPresetCatalog.COUNT);
         String[] icons = {"Pixel Obsidian", "One UI Midnight", "HyperOS Onyx", "OnePlus McLaren", "Nothing Dot Black",
             "Nothing Dot White", "Leica Ultra Gold", "Touch ID Crimson", "Arc Reactor", "Crimson Iris", "Tactical HUD",
             "Volt Bolt", "Hex Matrix", "Neon Visor", "Midnight Moon", "Diamond Prism", "Sakura Blossom", "Atomic Orbit",
@@ -458,17 +458,17 @@ public class MagiskEditionTest {
         }
         int[] cats = new int[3];
         for (IconPresetCatalog.Entry e : IconPresetCatalog.all()) cats[e.category]++;
-        assertEquals(8, cats[IconPresetCatalog.CAT_ROM]);
-        assertEquals(6, cats[IconPresetCatalog.CAT_GAMING]);
-        assertEquals(6, cats[IconPresetCatalog.CAT_ART]);
-        for (int bad : new int[]{20, 21, 27, 28, -1, 999, Integer.MAX_VALUE, Integer.MIN_VALUE}) {
+        assertEquals(18, cats[IconPresetCatalog.CAT_ROM]);
+        assertEquals(11, cats[IconPresetCatalog.CAT_GAMING]);
+        assertEquals(11, cats[IconPresetCatalog.CAT_ART]);
+        for (int bad : new int[]{40, 41, 47, 48, -1, 999, Integer.MAX_VALUE, Integer.MIN_VALUE}) {
             assertEquals(0, IconPresetCatalog.normalizeId(bad));
         }
-        assertEquals(20, IconPresetCatalog.Renderer.BASE.length);
+        assertEquals(40, IconPresetCatalog.Renderer.BASE.length);
         for (int c : IconPresetCatalog.Renderer.BASE) assertEquals("opaque base", 0xFF, (c >>> 24) & 0xFF);
         String iconsSrc = readSource("IconPresetCatalog.java");
         assertTrue(iconsSrc.contains("c.drawCircle(0f, 0f, DISC_RADIUS, paint);"));
-        for (int id = 0; id < 19; id++) assertTrue("case " + id, iconsSrc.contains("case " + id + ":"));
+        for (int id = 0; id < 39; id++) assertTrue("case " + id, iconsSrc.contains("case " + id + ":"));
     }
 
     @Test
