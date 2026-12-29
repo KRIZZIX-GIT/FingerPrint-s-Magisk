@@ -512,16 +512,28 @@ private boolean animActive = false;
     private int instanceCount = 0;
     private final AnimationTiming.Frame instanceFrame = new AnimationTiming.Frame();
     private long lastTriggerUptimeMs = -1L;
+    /** Overlap fade: when a deliberate new press adds an instance, older ones fade out in ~150 ms. */
+    public static final float OVERLAP_FADE_MS = 150f;
+    private final long[] instanceFadeNs = new long[AnimationInstances.MAX_INSTANCES];
 
     public int activeInstanceCount() { return instanceCount; }
 
     private void addInstance(long startNs) {
         if (instanceCount == AnimationInstances.MAX_INSTANCES) {
             System.arraycopy(instanceStarts, 1, instanceStarts, 0, AnimationInstances.MAX_INSTANCES - 1);
+            System.arraycopy(instanceFadeNs, 1, instanceFadeNs, 0, AnimationInstances.MAX_INSTANCES - 1);
             instanceCount--;
         }
-        instanceStarts[instanceCount++] = startNs;
+        instanceStarts[instanceCount] = startNs;
+        instanceFadeNs[instanceCount] = 0L;
+        instanceCount++;
         animStartNs = startNs;
+    }
+
+    private float overlapFade(int i, long nowNs) {
+        if (instanceFadeNs[i] <= 0L) return 1f;
+        float t = (nowNs - instanceFadeNs[i]) / 1_000_000f / OVERLAP_FADE_MS;
+        return Math.max(0f, 1f - t);
     }
 
     private float baseDurationMs() {
@@ -730,6 +742,38 @@ private boolean animActive = false;
         invalidate();
     }
 
+    /**
+     * Process-wide cache of the decoded custom image/GIF, so re-mounting the icon overlay (and the
+     * first frame after wake) never has to decode the file again.
+     */
+    private static String cachedIconKey = null;
+    private static Drawable.ConstantState cachedIconState = null;
+
+    private Drawable decodeCustomIconDrawableCached(File file) {
+        String key = file.getAbsolutePath() + "|" + file.lastModified() + "|" + file.length();
+        synchronized (LiquidDropView.class) {
+            if (cachedIconState != null && key.equals(cachedIconState != null ? cachedIconKey : null)) {
+                try {
+                    Drawable d = cachedIconState.newDrawable(getResources());
+                    if (d != null) return d.mutate();
+                } catch (Throwable ignored) {}
+            }
+        }
+        Drawable d = decodeCustomIconDrawable(file);
+        if (d != null) {
+            try {
+                Drawable.ConstantState cs = d.getConstantState();
+                if (cs != null) {
+                    synchronized (LiquidDropView.class) {
+                        cachedIconKey = key;
+                        cachedIconState = cs;
+                    }
+                }
+            } catch (Throwable ignored) {}
+        }
+        return d;
+    }
+
     private Drawable decodeCustomIconDrawable(File file) {
         ImageDecoder.OnHeaderDecodedListener listener = (decoder, info, source) -> {
             android.util.Size sz = info.getSize();
@@ -785,7 +829,7 @@ private boolean animActive = false;
 
         boolean loaded = (type != ICON_GIF);
         if (type == ICON_GIF && gifOrImageFile != null && gifOrImageFile.exists() && gifOrImageFile.length() > 0L) {
-            Drawable d = decodeCustomIconDrawable(gifOrImageFile);
+            Drawable d = decodeCustomIconDrawableCached(gifOrImageFile);
             if (d != null) {
                 d.setCallback(new Drawable.Callback() {
                     @Override public void invalidateDrawable(Drawable who) { invalidate(); }
@@ -811,6 +855,20 @@ private boolean animActive = false;
         if (customDrawable instanceof AnimatedImageDrawable) {
             ((AnimatedImageDrawable) customDrawable).stop();
         }
+    }
+
+    /**
+     * Keeps the icon overlay on a hardware layer and draws it once (e.g. while the screen is off),
+     * so the first frame after wake is just a composite of the cached layer.
+     */
+    public void prepareForWake() {
+        if (getLayerType() != LAYER_TYPE_HARDWARE) {
+            setLayerType(LAYER_TYPE_HARDWARE, null);
+        }
+        if (customDrawable instanceof AnimatedImageDrawable && !((AnimatedImageDrawable) customDrawable).isRunning()) {
+            ((AnimatedImageDrawable) customDrawable).start();
+        }
+        invalidate();
     }
 
     public void resetIdleIcon() {
@@ -870,10 +928,15 @@ private boolean animActive = false;
         }
         lastTriggerUptimeMs = nowUp;
         cancelRevealAnimation();
-        // Re-trigger: start a new instance right away while older ones keep finishing.
+        // Re-trigger (a deliberate new press accepted by TriggerGate): start a new instance right
+        // away while older ones fade out quickly (~150 ms) to save GPU.
         if (!animActive) instanceCount = 0;
         animActive = true;
-        addInstance(System.nanoTime());
+        long startNs = System.nanoTime();
+        for (int i = 0; i < instanceCount; i++) {
+            if (instanceFadeNs[i] <= 0L) instanceFadeNs[i] = startNs;
+        }
+        addInstance(startNs);
         if (onEnd != null || instanceCount == 1) onAnimEnd = onEnd;
 
         if (!isPreviewMode && iconType != ICON_NONE) {
@@ -949,7 +1012,11 @@ private boolean animActive = false;
             float elapsedMs = (nowNs - instanceStarts[i]) / 1_000_000f;
             AnimationTiming.computeFrame(elapsedMs, baseDurationMs, animSpeedMultiplier,
                 tailMode, tailDelayMs, instanceFrame);
-            if (!instanceFrame.finished) instanceStarts[alive++] = instanceStarts[i];
+            if (!instanceFrame.finished && overlapFade(i, nowNs) > 0f) {
+                instanceStarts[alive] = instanceStarts[i];
+                instanceFadeNs[alive] = instanceFadeNs[i];
+                alive++;
+            }
         }
         instanceCount = alive;
         if (instanceCount == 0) {
@@ -993,7 +1060,7 @@ private boolean animActive = false;
             AnimationTiming.computeFrame(elapsedMs, baseDurationMs, animSpeedMultiplier,
                 tailMode, tailDelayMs, instanceFrame);
             float progress = instanceFrame.progress;
-            float frameAlpha = instanceFrame.alpha;
+            float frameAlpha = instanceFrame.alpha * overlapFade(i, nowNs);
             shader.setFloatUniform("uProgress", progress);
 
             int fadeLayer = -1;

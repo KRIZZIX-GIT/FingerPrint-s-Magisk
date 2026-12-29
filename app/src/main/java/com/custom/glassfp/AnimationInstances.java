@@ -6,7 +6,7 @@ package com.custom.glassfp;
  * touch cannot start two instances inside the debounce window.
  */
 public final class AnimationInstances {
-    public static final int MAX_INSTANCES = 3;
+    public static final int MAX_INSTANCES = 2;
     public static final long DEBOUNCE_MS = 120L;
 
     private final long[] starts = new long[MAX_INSTANCES];

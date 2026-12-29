@@ -91,13 +91,13 @@ public class UnlockSourceAndInstancesTest {
         assertTrue(a.trigger(1_000L));
         assertFalse(a.trigger(1_050L)); // same touch reported twice
         assertTrue(a.trigger(1_200L));  // re-trigger while the first is playing
-        assertTrue(a.trigger(1_400L));
-        assertEquals(3, a.count());
-        assertTrue(a.trigger(1_600L));  // 4th drops the oldest
-        assertEquals(3, a.count());
+        assertEquals(2, a.count());
+        assertTrue(a.trigger(1_400L));  // 3rd drops the oldest (cap is 2)
+        assertEquals(2, a.count());
         assertEquals(1, a.droppedCount());
         assertEquals(1_200L, a.startAt(0));
         a.finish(1_200L);
-        assertEquals(2, a.count());
+        assertEquals(1, a.count());
+        assertEquals(2, AnimationInstances.MAX_INSTANCES);
     }
 }
