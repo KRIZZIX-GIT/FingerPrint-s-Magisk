@@ -193,24 +193,24 @@ public final class WallpaperExtractor {
         return null;
     }
 
+    private static final String PREF_WALLPAPER_STAMP = "last_wallpaper_stamp";
+
+    /** Text root command through the single persistent root shell (no new su session). */
     private static String runSu(String cmd, long timeoutMs) {
-        java.lang.Process p = null;
-        try {
-            p = new ProcessBuilder("su", "-c", cmd).redirectErrorStream(true).start();
-            StringBuilder sb = new StringBuilder();
-            try (java.io.BufferedReader br = new java.io.BufferedReader(new java.io.InputStreamReader(p.getInputStream()))) {
-                String line;
-                while ((line = br.readLine()) != null) sb.append(line).append('\n');
-            }
-            if (!p.waitFor(timeoutMs, TimeUnit.MILLISECONDS)) {
-                p.destroyForcibly();
-                return null;
-            }
-            return p.exitValue() == 0 ? sb.toString() : null;
-        } catch (Throwable t) {
-            if (p != null) p.destroyForcibly();
-            return null;
-        }
+        return RootShell.exec(cmd, timeoutMs);
+    }
+
+    /**
+     * Reads a cheap path+mtime+size stamp of the active root wallpaper candidate via a single stat.
+     * Avoids copying, decoding, cropping, and re-encoding PNG when the wallpaper has not changed.
+     */
+    static String readRootWallpaperStamp() {
+        List<String> candidates = rootCandidates(currentUserId());
+        StringBuilder cmd = new StringBuilder("for f in");
+        for (String c : candidates) cmd.append(' ').append(c);
+        cmd.append("; do if [ -s \"$f\" ]; then stat -c '%n|%Y|%s' \"$f\" 2>/dev/null || ls -l \"$f\"; break; fi; done");
+        String out = runSu(cmd.toString(), 4000);
+        return out == null ? null : out.trim();
     }
 
     static Bitmap fromRoot(Context ctx, int reqW, int reqH, String[] sourceOut) {
@@ -225,15 +225,16 @@ public final class WallpaperExtractor {
             return null;
         }
         File tmp = new File(ctx.getFilesDir(), "wallpaper_root_tmp.img");
-        java.lang.Process p = null;
         try {
-            p = new ProcessBuilder("su", "-c", "cat " + path).start();
-            try (InputStream in = p.getInputStream(); FileOutputStream fos = new FileOutputStream(tmp)) {
-                byte[] buf = new byte[65536];
-                int n;
-                while ((n = in.read(buf)) > 0) fos.write(buf, 0, n);
+            // Binary read through the persistent root shell (base64 framed), no new su session.
+            byte[] data = RootShell.execBinary("cat " + path, 10_000);
+            if (data == null || data.length == 0) {
+                Log.i(TAG, "root wallpaper read failed: empty");
+                return null;
             }
-            if (!p.waitFor(10, TimeUnit.SECONDS)) p.destroyForcibly();
+            try (FileOutputStream fos = new FileOutputStream(tmp)) {
+                fos.write(data);
+            }
             Bitmap b = decodeFileSampled(tmp, reqW, reqH);
             if (b != null) sourceOut[0] = "root:" + path;
             return b;
@@ -241,7 +242,6 @@ public final class WallpaperExtractor {
             Log.i(TAG, "root wallpaper read failed: " + t);
             return null;
         } finally {
-            if (p != null) p.destroy();
             //noinspection ResultOfMethodCallIgnored
             tmp.delete();
         }
@@ -267,11 +267,34 @@ public final class WallpaperExtractor {
         return new Result(cropped, src[0]);
     }
 
+    /**
+     * Extracts and saves the wallpaper only if its source stamp changed (or no cached file exists).
+     * Returns null when the existing cached wallpaper is already up to date.
+     */
+    public static synchronized Bitmap extractAndSaveIfChanged(Context ctx) {
+        if (hasCustomWallpaper(ctx)) return null;
+        File cached = new File(ctx.getFilesDir(), SOURCE_FILE);
+        String savedStamp = PrefsHelper.getPrefs(ctx).getString(PREF_WALLPAPER_STAMP, "");
+        String currentStamp = readRootWallpaperStamp();
+        if (WallpaperRefreshPolicy.isStampUnchanged(savedStamp, currentStamp, cached.exists())) {
+            return null;
+        }
+        Bitmap bmp = extractAndSave(ctx);
+        if (bmp != null && currentStamp != null && !currentStamp.isEmpty()) {
+            PrefsHelper.getPrefs(ctx).edit().putString(PREF_WALLPAPER_STAMP, currentStamp).apply();
+        }
+        return bmp;
+    }
+
     public static synchronized Bitmap extractAndSave(Context ctx) {
         Result r = extract(ctx);
         if (r == null || r.bitmap == null) return null;
         if (hasCustomWallpaper(ctx)) return r.bitmap;
         save(ctx, r.bitmap);
+        String stamp = readRootWallpaperStamp();
+        if (stamp != null && !stamp.isEmpty()) {
+            PrefsHelper.getPrefs(ctx).edit().putString(PREF_WALLPAPER_STAMP, stamp).apply();
+        }
         return r.bitmap;
     }
 

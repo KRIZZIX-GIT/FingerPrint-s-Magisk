@@ -54,6 +54,7 @@ public class TouchDetectorOverlayService extends AccessibilityService {
         new IconVisibilityController(IconVisibilityController.MAGISK_FALLBACK_MS);
     private boolean bouncerShown = false;
     private long lastBouncerScanMs = 0L;
+    private long deferHeavyA11yUntilMs = 0L;
     private final UnlockSourceTracker unlockSrc = new UnlockSourceTracker();
     /** One press = one animation: every trigger source goes through this gate. */
     private final TriggerGate triggerGate = new TriggerGate();
@@ -150,7 +151,7 @@ public class TouchDetectorOverlayService extends AccessibilityService {
             lastBouncerScanMs = now;
             return;
         }
-        if (now - lastBouncerScanMs < 120L) return;
+        if (now < deferHeavyA11yUntilMs || now - lastBouncerScanMs < 250L) return;
         lastBouncerScanMs = now;
         setBouncerShown(detectBouncerInWindows());
     }
@@ -220,7 +221,8 @@ public class TouchDetectorOverlayService extends AccessibilityService {
                     } else {
                         syncMonitor(false);
                         if (isLocked()) {
-                            prepareStandbyOverlay();
+                            deferHeavyA11yUntilMs = SystemClock.uptimeMillis() + 300L;
+                            prepareStandbyOverlay(false);
                             preShowIconOnWake();
                         } else {
                             syncIconOverlay();
@@ -279,11 +281,11 @@ public class TouchDetectorOverlayService extends AccessibilityService {
     private final Runnable endUnlockGrace = () -> {
         if (awaitingLateAuth && !isLocked()) {
             // No fingerprint success arrived after the keyguard went away: not a fingerprint unlock.
-            destroyOverlay("late-auth-timeout");
+            hideOverlayForReuse("late-auth-timeout");
             unlockSrc.reset();
         }
         awaitingLateAuth = false;
-        if (!isLocked() && isScreenOn()) stopUdfps();
+        updateReaderAcceptance();
     };
     private boolean receiverRegistered = false;
     private boolean isAttached = false;
@@ -300,6 +302,44 @@ public class TouchDetectorOverlayService extends AccessibilityService {
     private final Handler uiHandler = Handler.createAsync(Looper.getMainLooper());
     private final ExecutorService bgPool = Executors.newSingleThreadExecutor();
 
+    private long lastAnimEndUptimeMs = 0L;
+    private boolean wallpaperRefreshPending = false;
+    private boolean wallpaperRefreshForce = false;
+
+    private final Runnable deferredWallpaperSync = () -> {
+        if (!connected || !wallpaperRefreshPending) return;
+        long sinceEnd = lastAnimEndUptimeMs > 0L
+            ? Math.max(0L, SystemClock.uptimeMillis() - lastAnimEndUptimeMs)
+            : WallpaperRefreshPolicy.IDLE_DEFER_MS;
+        if (!WallpaperRefreshPolicy.shouldExtractNow(animActive, isLocked() && isScreenOn(), sinceEnd)) {
+            uiHandler.postDelayed(this.deferredWallpaperSync, WallpaperRefreshPolicy.IDLE_DEFER_MS);
+            return;
+        }
+        boolean force = wallpaperRefreshForce;
+        wallpaperRefreshPending = false;
+        wallpaperRefreshForce = false;
+        runWallpaperExtractNow(force);
+    };
+
+    private void requestWallpaperRefresh(boolean force) {
+        wallpaperRefreshPending = true;
+        wallpaperRefreshForce |= force;
+        uiHandler.removeCallbacks(deferredWallpaperSync);
+        long sinceEnd = lastAnimEndUptimeMs > 0L
+            ? Math.max(0L, SystemClock.uptimeMillis() - lastAnimEndUptimeMs)
+            : WallpaperRefreshPolicy.IDLE_DEFER_MS;
+        long delay = WallpaperRefreshPolicy.shouldExtractNow(animActive, isLocked() && isScreenOn(), sinceEnd)
+            ? 0L
+            : WallpaperRefreshPolicy.IDLE_DEFER_MS;
+        uiHandler.postDelayed(deferredWallpaperSync, delay);
+    }
+
+    private final Runnable deferredUnlockCleanup = () -> {
+        if (isLocked()) return;
+        removeIconOverlay();
+        updateReaderAcceptance();
+    };
+
     private final Runnable lockscreenTimeoutRunnable = new Runnable() {
         @Override public void run() {
             if (!isLocked()) return;
@@ -308,43 +348,38 @@ public class TouchDetectorOverlayService extends AccessibilityService {
                 uiHandler.postDelayed(this, 400L);
                 return;
             }
-            if (isInteractiveDisplay() && isAttached && dropView != null) {
+            if (isAttached && dropView != null) {
                 animActive = false;
-                dropView.setVisibility(View.INVISIBLE);
-            } else {
-                destroyOverlay("lockscreen-timeout");
+                dropView.resetStandby();
             }
         }
     };
 
-    private final Runnable wallpaperSyncRunnable = new Runnable() {
-        @Override public void run() {
-            if (isScreenOn()) syncWallpaper();
-            uiHandler.postDelayed(this, WALLPAPER_SYNC_MS);
-        }
-    };
+    // Wallpaper extraction is strictly event-driven (ACTION_WALLPAPER_CHANGED / explicit refresh)
+    // and deferred until idle via WallpaperRefreshPolicy — never polled or triggered on screen-on.
 
     private final BroadcastReceiver receiver = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
             if (intent == null || intent.getAction() == null) return;
             switch (intent.getAction()) {
                 case Intent.ACTION_WALLPAPER_CHANGED:
+                    requestWallpaperRefresh(false);
+                    break;
                 case ACTION_REFRESH_WALLPAPER:
-                    syncWallpaper();
+                    requestWallpaperRefresh(true);
                     break;
                 case ACTION_RELOAD_MONITOR:
                     Log.i(TAG, "reload requested");
-                    stopMonitor();
-                    syncMonitor(true);
+                    syncMonitor(false);
                     loadWallpaperFromDisk();
                     break;
                 case Intent.ACTION_SCREEN_ON: {
                     long now = SystemClock.uptimeMillis();
+                    deferHeavyA11yUntilMs = now + 350L;
                     boolean recent = scannerTouched && lastTouchMs > 0L && (now - lastTouchMs) <= 1_500L;
                     long touchTime = lastTouchMs;
                     if (!isLocked() && prevLocked && !unlockHandled && !blockedByNonFp) {
                         onUnlocked();
-                        syncWallpaper();
                         break;
                     }
                     if (unlockHandled && !isLocked()) {
@@ -354,11 +389,10 @@ public class TouchDetectorOverlayService extends AccessibilityService {
                     if (isLocked() && animActive && isAttached && dropView != null && dropView.isRunning()) {
                         // Preserve an animation that already started during the screen wake-up.
                         syncMonitor(false);
-                        syncWallpaper();
                         break;
                     }
                     if (!isLocked()) {
-                        destroyOverlay("screen-on-unlocked");
+                        hideOverlayForReuse("screen-on-unlocked");
                     } else if (isAttached && dropView != null) {
                         animActive = false;
                         dropView.setVisibility(View.INVISIBLE);
@@ -366,26 +400,34 @@ public class TouchDetectorOverlayService extends AccessibilityService {
                     resetState(isLocked());
                     syncMonitor(false);
                     if (isLocked()) {
-                        prepareStandbyOverlay();
+                        prepareStandbyOverlay(false);
                     }
                     if (prevLocked && recent) {
                         scannerTouched = true;
                         lastTouchMs = touchTime;
                         onLockscreenTouch("screen-on-replay", false, System.nanoTime());
                     }
-                    syncWallpaper();
                     break;
                 }
                 case Intent.ACTION_SCREEN_OFF:
+                    uiHandler.removeCallbacks(deferredWallpaperSync);
+                    uiHandler.removeCallbacks(deferredUnlockCleanup);
                     triggerGate.reset();
                     keepIconWhileScreenOff();
                     iconSuppressed = false;
                     iconSuccessHidden = false;
                     uiHandler.removeCallbacks(restoreIconRunnable);
-                    destroyOverlay("screen-off");
                     resetState(true);
-                    // Keyguard state can lag right after screen off; always listen while off/AOD.
-                    restartMonitor();
+                    // Keep standby overlay attached (INVISIBLE) and pre-warmed across screen-off
+                    // while locked so an immediate touch right after wake has zero addView/shader stall.
+                    if (isAttached && dropView != null) {
+                        dropView.resetStandby();
+                    } else {
+                        prepareStandbyOverlay(true);
+                    }
+                    // Keep existing root touch + UDFPS readers alive across screen-off instead of
+                    // killing and respawning su processes on every screen off.
+                    startMonitor();
                     break;
                 case Intent.ACTION_USER_PRESENT:
                     onUnlocked();
@@ -395,9 +437,10 @@ public class TouchDetectorOverlayService extends AccessibilityService {
                     registerIconPrefsListener();
                     removeIconOverlay();
                     loadWallpaperFromDisk();
-                    syncWallpaper();
-                    stopMonitor();
-                    syncMonitor(true);
+                    if (!new File(getFilesDir(), WallpaperExtractor.SOURCE_FILE).exists()) {
+                        requestWallpaperRefresh(false);
+                    }
+                    syncMonitor(false);
                     break;
             }
             if (Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) {
@@ -496,8 +539,7 @@ public class TouchDetectorOverlayService extends AccessibilityService {
             registerReceiver(commandReceiver, cmd, Context.RECEIVER_NOT_EXPORTED);
             receiverRegistered = true;
         }
-        uiHandler.removeCallbacks(wallpaperSyncRunnable);
-        uiHandler.postDelayed(wallpaperSyncRunnable, WALLPAPER_SYNC_MS);
+        // No periodic wallpaper polling; load cached wallpaper from disk once on connect.
 
         displayManager = (android.hardware.display.DisplayManager) getSystemService(DISPLAY_SERVICE);
         if (displayManager != null) {
@@ -511,7 +553,9 @@ public class TouchDetectorOverlayService extends AccessibilityService {
         DeviceCompatProfile.detect().log();
         PrefsHelper.mirror(this);
         loadWallpaperFromDisk();
-        syncWallpaper();
+        if (!new File(getFilesDir(), WallpaperExtractor.SOURCE_FILE).exists()) {
+            requestWallpaperRefresh(false);
+        }
         destroyOverlay("service-connected");
         resetState(isLocked() || !isScreenOn());
         restartMonitorIfNeeded();
@@ -542,21 +586,19 @@ public class TouchDetectorOverlayService extends AccessibilityService {
                 }
             });
             udfps = h[0];
+            udfps.setAccepting(PersistentReaderPolicy.acceptUdfps(isLocked(), awaitingLateAuth));
             udfps.start();
         }
         udfpsRunning = true;
 
-        boolean hybrid = PrefsHelper.triggerMode(PrefsHelper.getPrefs(this)) == PrefsHelper.TRIGGER_HYBRID;
+        boolean hybrid = cachedTriggerMode == PrefsHelper.TRIGGER_HYBRID;
         // Raw touch data arrives before most fingerprint logs. When an icon is enabled,
         // use it to hide the icon even if animations themselves are triggered only by UDFPS.
-        if (!hybrid && !isCustomIconEnabled()) {
-            if (monitor != null) monitor.stop();
-            monitor = null;
-            monitorRunning = false;
-            return;
-        }
+        // The raw reader stays alive in every mode (started once); mode only gates delivery,
+        // so switching modes never starts a new su session.
         if (monitor != null && monitor.isRunning()) {
             monitorRunning = hybrid;
+            updateReaderAcceptance();
             return;
         }
         if (monitor != null) monitor.stop();
@@ -576,10 +618,23 @@ public class TouchDetectorOverlayService extends AccessibilityService {
             }
         });
         monitor = holder[0];
+        monitor.setAccepting(PersistentReaderPolicy.acceptRawTouch(isLocked()));
         monitor.start();
         monitorRunning = hybrid;
+        updateReaderAcceptance();
     }
 
+    /**
+     * v3.3: readers live for the whole service lifetime. Lock state only gates delivery inside
+     * the reader threads, so unlock / screen-off / screen-on never spawn or kill su sessions.
+     */
+    private void updateReaderAcceptance() {
+        boolean locked = isLocked();
+        if (monitor != null) monitor.setAccepting(PersistentReaderPolicy.acceptRawTouch(locked));
+        if (udfps != null) udfps.setAccepting(PersistentReaderPolicy.acceptUdfps(locked, awaitingLateAuth));
+    }
+
+    /** Real stop: only when the service is unbound or destroyed. */
     private void stopUdfps() {
         UdfpsSensorMonitor old = udfps;
         udfps = null;
@@ -601,21 +656,14 @@ public class TouchDetectorOverlayService extends AccessibilityService {
         stopUdfps();
     }
 
-    private void restartMonitor() {
-        stopMonitor();
-        startMonitor();
-    }
-
     private void syncMonitor(boolean force) {
-        if (isLocked() || !isScreenOn()) {
-            if (force) restartMonitor(); else startMonitor();
-        } else if (!awaitingLateAuth || force) {
-            stopMonitor();
-        }
+        // Never stop on unlock/screen state changes: ensure the persistent readers run and
+        // update whether their events are delivered.
+        startMonitor();
+        updateReaderAcceptance();
     }
 
     private void restartMonitorIfNeeded() {
-        stopMonitor();
         syncMonitor(false);
     }
 
@@ -646,7 +694,7 @@ public class TouchDetectorOverlayService extends AccessibilityService {
                 && now - unlockedAtMs <= UnlockSourceTracker.MAGISK_SUCCESS_WINDOW_MS) {
                 awaitingLateAuth = false;
                 uiHandler.removeCallbacks(endUnlockGrace);
-                stopUdfps();
+                updateReaderAcceptance();
                 blockedByNonFp = false;
                 scannerTouched = true;
                 lastTouchMs = now;
@@ -660,7 +708,7 @@ public class TouchDetectorOverlayService extends AccessibilityService {
                     }
                 } else {
                     Log.i(TAG, "late auth success ignored: unlock came from the bouncer");
-                    destroyOverlay("late-auth-after-password");
+                    hideOverlayForReuse("late-auth-after-password");
                 }
             }
             return;
@@ -723,21 +771,28 @@ public class TouchDetectorOverlayService extends AccessibilityService {
     }
 
     private void onUnlocked() {
-        removeIconOverlay();
+        updateReaderAcceptance();
+        // Hide custom icon non-blockingly first; defer synchronous wm.removeViewImmediate() off
+        // the unlock animation frames so we don't compound keyguard-dismissal frame hitches.
+        if (iconOverlayView != null) {
+            iconOverlayView.animate().cancel();
+            iconOverlayView.setAlpha(0f);
+            iconOverlayView.setVisibility(View.INVISIBLE);
+        }
         uiHandler.removeCallbacks(restoreIconRunnable);
         if (unlockHandled) return;
         unlockHandled = true;
         prevLocked = false;
         unlockedAtMs = SystemClock.uptimeMillis();
         boolean haveFingerprint = unlockSrc.isFingerprintUnlockMagisk(unlockedAtMs);
-        if (!haveFingerprint && !unlockSrc.isPasswordUnlockIndicated() && udfps != null && udfps.isRunning()) {
+        boolean willAwaitLateAuth = !haveFingerprint && !unlockSrc.isPasswordUnlockIndicated()
+            && udfps != null && udfps.isRunning();
+        if (willAwaitLateAuth) {
             // The success log can arrive slightly after the keyguard disappears.
-            stopTouchMonitor();
             awaitingLateAuth = true;
+            updateReaderAcceptance();
             uiHandler.removeCallbacks(endUnlockGrace);
             uiHandler.postDelayed(endUnlockGrace, UnlockSourceTracker.MAGISK_SUCCESS_WINDOW_MS);
-        } else {
-            stopMonitor();
         }
         uiHandler.removeCallbacks(lockscreenTimeoutRunnable);
 
@@ -747,8 +802,10 @@ public class TouchDetectorOverlayService extends AccessibilityService {
         if (!fingerprintUnlock && awaitingLateAuth && !unlockSrc.isPasswordUnlockIndicated()) {
             // Success log may arrive slightly after the keyguard disappears: decide in the late-auth path.
             Log.i(TAG, "onUnlocked: waiting for late fingerprint auth result");
-            if (!(isAttached && dropView != null && dropView.isRunning())) {
-                destroyOverlay("unlock-awaiting-late-auth");
+            boolean runningLate = isAttached && dropView != null && dropView.isRunning();
+            if (StandbyOverlayPolicy.shouldDestroyOnUnlock(runningLate)) {
+                removeIconOverlay();
+                hideOverlayForReuse("unlock-awaiting-late-auth");
             }
             return;
         }
@@ -757,7 +814,9 @@ public class TouchDetectorOverlayService extends AccessibilityService {
             awaitingLateAuth = false;
             uiHandler.removeCallbacks(endUnlockGrace);
             unlockSrc.reset();
-            destroyOverlay("unlock-not-fingerprint");
+            removeIconOverlay();
+            updateReaderAcceptance();
+            hideOverlayForReuse("unlock-not-fingerprint");
             return;
         }
         unlockSrc.reset();
@@ -767,13 +826,19 @@ public class TouchDetectorOverlayService extends AccessibilityService {
         logGate("unlock-transition", startNew);
         if (running) {
             dropView.onUnlockTransition();
+            uiHandler.removeCallbacks(deferredUnlockCleanup);
+            uiHandler.postDelayed(deferredUnlockCleanup, 1_800L);
             return;
         }
         if (startNew && !animActive) {
             playAnimation(false, System.nanoTime(), "unlock-transition");
+            uiHandler.removeCallbacks(deferredUnlockCleanup);
+            uiHandler.postDelayed(deferredUnlockCleanup, 1_800L);
             return;
         }
-        destroyOverlay("unlock-no-recent-touch");
+        removeIconOverlay();
+        updateReaderAcceptance();
+        hideOverlayForReuse("unlock-no-recent-touch");
     }
 
     private boolean hasRecentScannerTouch() {
@@ -853,7 +918,7 @@ public class TouchDetectorOverlayService extends AccessibilityService {
             }
             startMonitor();
             if (isScreenOn()) {
-                if (!isAttached) prepareStandbyOverlay();
+                if (!isAttached) prepareStandbyOverlay(false);
                 detectNonFingerprintEvent(event);
             }
         } else if (prevLocked && !unlockHandled) {
@@ -890,8 +955,10 @@ public class TouchDetectorOverlayService extends AccessibilityService {
      * Pre-creates and pre-attaches the animation overlay (INVISIBLE) while locked, with shader and
      * emoji bitmaps pre-warmed, so a scanner touch only flips visibility and starts drawing.
      */
-    private void prepareStandbyOverlay() {
-        if (wm == null || !connected || !isLocked() || !isScreenOn() || blockedByNonFp) return;
+    private void prepareStandbyOverlay(boolean allowScreenOff) {
+        if (wm == null) return;
+        if (!allowScreenOff && !isScreenOn()) return;
+        if (!StandbyOverlayPolicy.canPrepareStandby(connected, allowScreenOff || isLocked(), blockedByNonFp)) return;
         if (isAttached && dropView != null) {
             if (animConfigDirty && !dropView.isRunning()) {
                 applyConfigToDropView(dropView);
@@ -988,18 +1055,57 @@ public class TouchDetectorOverlayService extends AccessibilityService {
     private void onAnimationDone(long gen) {
         uiHandler.post(() -> {
             if (gen == animGen) {
-                if (isLocked() && isInteractiveDisplay()) {
-                    // Keep the overlay warm in standby for instant re-trigger while locked.
+                lastAnimEndUptimeMs = SystemClock.uptimeMillis();
+                if (wallpaperApplyDeferred) {
+                    wallpaperApplyDeferred = false;
+                    refreshWallpaperOnView();
+                }
+                boolean lockedNow = isLocked();
+                if (!StandbyOverlayPolicy.shouldDestroyOnAnimationDone(lockedNow)) {
+                    // Keep the overlay warm in standby for instant re-trigger while locked
+                    // (even if the screen turned off).
                     animActive = false;
                     if (dropView != null) {
                         dropView.setVisibility(View.INVISIBLE);
                     }
-                    if (!iconSuccessHidden && !iconSuppressed) syncIconOverlay();
+                    if (isInteractiveDisplay() && !iconSuccessHidden && !iconSuppressed) {
+                        syncIconOverlay();
+                    }
                 } else {
-                    destroyOverlay("animation-done");
+                    uiHandler.removeCallbacks(deferredUnlockCleanup);
+                    hideOverlayForReuse("animation-done");
+                    removeIconOverlay();
+                    updateReaderAcceptance();
+                    if (wallpaperRefreshPending) {
+                        uiHandler.removeCallbacks(deferredWallpaperSync);
+                        uiHandler.postDelayed(deferredWallpaperSync, WallpaperRefreshPolicy.IDLE_DEFER_MS);
+                    }
                 }
             }
         });
+    }
+
+    /**
+     * v3.5: after unlock the overlay window stays attached but hidden (INVISIBLE), so the next
+     * lock/wake does not pay addView + first-draw shader setup again. The window is removed only
+     * when the service itself goes away.
+     */
+    private void hideOverlayForReuse(String reason) {
+        if (!isAttached || dropView == null) {
+            destroyOverlay(reason);
+            return;
+        }
+        if (dropView != null) Log.i(TAG, "hideOverlay: " + reason);
+        animGen++;
+        animActive = false;
+        uiHandler.removeCallbacks(lockscreenTimeoutRunnable);
+        try {
+            dropView.resetStandby();
+            dropView.setAlpha(1f);
+            dropView.setVisibility(View.INVISIBLE);
+        } catch (Throwable t) {
+            destroyOverlay(reason);
+        }
     }
 
     private void destroyOverlay(String reason) {
@@ -1172,7 +1278,7 @@ public class TouchDetectorOverlayService extends AccessibilityService {
         });
     }
 
-    private void syncWallpaper() {
+    private void runWallpaperExtractNow(boolean force) {
         if (!PrefsHelper.isUserUnlocked(this) || bgPool.isShutdown()) return;
         if (WallpaperExtractor.hasCustomWallpaper(this)) {
             loadWallpaperFromDisk();
@@ -1180,19 +1286,30 @@ public class TouchDetectorOverlayService extends AccessibilityService {
         }
         bgPool.execute(() -> {
             try {
-                Bitmap ready = WallpaperExtractor.extractAndSave(this);
+                Bitmap ready = force
+                    ? WallpaperExtractor.extractAndSave(this)
+                    : WallpaperExtractor.extractAndSaveIfChanged(this);
                 if (ready != null) applyWallpaper(ready);
             } catch (Throwable t) {
-                Log.i(TAG, "syncWallpaper failed: " + t);
+                Log.i(TAG, "runWallpaperExtractNow failed: " + t);
             }
         });
     }
 
+    private boolean wallpaperApplyDeferred = false;
+
     private void refreshWallpaperOnView() {
+        // v3.4: rebinding the wallpaper shader (and its blurred copy) while the unlock animation
+        // is playing can stall frames. Apply it once the animation is over.
+        if (animActive && isAttached && dropView != null && dropView.isRunning()) {
+            wallpaperApplyDeferred = true;
+            return;
+        }
+        wallpaperApplyDeferred = false;
         if (isAttached && dropView != null && dropParams != null && wallpaperCache != null && !wallpaperCache.isRecycled()) {
             int[] sz = WallpaperExtractor.screenSize(this);
             dropView.setBackground(wallpaperCache, sz[0], sz[1], dropParams.x, dropParams.y);
-            dropView.invalidate();
+            if (dropView.getVisibility() == View.VISIBLE) dropView.invalidate();
         }
     }
 

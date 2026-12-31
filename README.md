@@ -1,5 +1,11 @@
 # FingerPrint-s (Magisk Edition)
 
+## What's new in v3.5 (final)
+
+- The overlay window stays attached but hidden after unlock, so the next wake does not recreate it.
+- The release build writes no logs: all android.util.Log calls are removed, and the module watchdog no longer writes a log file.
+- Persistent root readers from v3.3 are unchanged.
+
 ## What's new in v2.3
 
 - **46 local animations**: fullscreen effects, ROM-inspired styles, and custom animations, all with live previews and no network access.

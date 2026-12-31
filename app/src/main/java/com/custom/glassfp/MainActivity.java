@@ -1446,23 +1446,8 @@ public class MainActivity extends Activity {
     }
 
     private static String runSu(String cmd) {
-        Process p = null;
-        try {
-            p = new ProcessBuilder("su", "-c", cmd).redirectErrorStream(true).start();
-            StringBuilder sb = new StringBuilder();
-            try (BufferedReader br = new BufferedReader(new InputStreamReader(p.getInputStream()))) {
-                String line;
-                while ((line = br.readLine()) != null) sb.append(line).append('\n');
-            }
-            if (!p.waitFor(10, TimeUnit.SECONDS)) {
-                p.destroyForcibly();
-                return null;
-            }
-            return sb.toString();
-        } catch (Throwable t) {
-            if (p != null) p.destroyForcibly();
-            return null;
-        }
+        // Single persistent root shell shared by the whole process: no new su session per call.
+        return RootShell.exec(cmd, 10_000);
     }
 
     private void updateStatusBadge() {

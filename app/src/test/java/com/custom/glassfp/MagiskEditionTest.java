@@ -552,4 +552,76 @@ public class MagiskEditionTest {
         assertFalse(single.contains("if (m == 12)"));
         assertTrue(single.length() < ExtraAnimationShader.SOURCE.length() / 10);
     }
+
+    @Test
+    public void standbyOverlayPersistsAcrossScreenOffAndDestroysAfterUnlock() throws Exception {
+        // Pure policy rules
+        assertTrue(StandbyOverlayPolicy.shouldKeepStandbyOnScreenOff(true));
+        assertFalse(StandbyOverlayPolicy.shouldKeepStandbyOnScreenOff(false));
+        assertFalse(StandbyOverlayPolicy.shouldDestroyOnAnimationDone(true));
+        assertTrue(StandbyOverlayPolicy.shouldDestroyOnAnimationDone(false));
+        assertFalse(StandbyOverlayPolicy.shouldDestroyOnUnlock(true));
+        assertTrue(StandbyOverlayPolicy.shouldDestroyOnUnlock(false));
+        assertTrue(StandbyOverlayPolicy.canPrepareStandby(true, true, false));
+        assertFalse(StandbyOverlayPolicy.canPrepareStandby(true, false, false));
+        assertFalse(StandbyOverlayPolicy.canPrepareStandby(true, true, true));
+
+        // Regression check on TouchDetectorOverlayService screen-off lifecycle
+        java.io.File src = new java.io.File("src/main/java/com/custom/glassfp/TouchDetectorOverlayService.java");
+        if (!src.exists()) src = new java.io.File("app/src/main/java/com/custom/glassfp/TouchDetectorOverlayService.java");
+        String service = new String(java.nio.file.Files.readAllBytes(src.toPath()), java.nio.charset.StandardCharsets.UTF_8);
+        int offIdx = service.indexOf("case Intent.ACTION_SCREEN_OFF:");
+        int userPresentIdx = service.indexOf("case Intent.ACTION_USER_PRESENT:", offIdx);
+        assertTrue(offIdx > 0 && userPresentIdx > offIdx);
+        String offBlock = service.substring(offIdx, userPresentIdx);
+        assertFalse("Screen-off must not destroy standby overlay while locked", offBlock.contains("destroyOverlay"));
+        assertFalse("Screen-off must not kill & respawn already-running readers", offBlock.contains("restartMonitor"));
+        assertTrue("Screen-off must prepare/keep standby overlay", offBlock.contains("prepareStandbyOverlay(true)"));
+        assertTrue("Screen-off must ensure monitors stay running", offBlock.contains("startMonitor()"));
+    }
+
+    @Test
+    public void perfStatsSummaryLogsOverlapFlag() throws Exception {
+        java.io.File src = new java.io.File("src/main/java/com/custom/glassfp/PerfStats.java");
+        if (!src.exists()) src = new java.io.File("app/src/main/java/com/custom/glassfp/PerfStats.java");
+        String perf = new String(java.nio.file.Files.readAllBytes(src.toPath()), java.nio.charset.StandardCharsets.UTF_8);
+        assertTrue(perf.contains("overlap=%s"));
+    }
+
+    @Test
+    public void wallpaperRefreshPolicyBlocksScreenOnTriggerAndActiveAnim() throws Exception {
+        assertFalse(WallpaperRefreshPolicy.shouldExtractOnScreenOn());
+        assertFalse(WallpaperRefreshPolicy.shouldExtractOnTrigger());
+        assertFalse(WallpaperRefreshPolicy.shouldExtractNow(true, false, 5_000L));
+        assertFalse(WallpaperRefreshPolicy.shouldExtractNow(false, true, 5_000L));
+        assertFalse(WallpaperRefreshPolicy.shouldExtractNow(false, false, 1_499L));
+        assertTrue(WallpaperRefreshPolicy.shouldExtractNow(false, false, 1_500L));
+        assertTrue(WallpaperRefreshPolicy.isStampUnchanged("p|100|200", "p|100|200", true));
+        assertFalse(WallpaperRefreshPolicy.isStampUnchanged("p|100|200", "p|100|200", false));
+        assertFalse(WallpaperRefreshPolicy.isStampUnchanged("p|100|200", "p|101|200", true));
+        assertFalse(WallpaperRefreshPolicy.isStampUnchanged("", "p|100|200", true));
+
+        // Regression check: ACTION_SCREEN_ON must not schedule or run wallpaper extraction
+        java.io.File src = new java.io.File("src/main/java/com/custom/glassfp/TouchDetectorOverlayService.java");
+        if (!src.exists()) src = new java.io.File("app/src/main/java/com/custom/glassfp/TouchDetectorOverlayService.java");
+        String service = new String(java.nio.file.Files.readAllBytes(src.toPath()), java.nio.charset.StandardCharsets.UTF_8);
+        int onIdx = service.indexOf("case Intent.ACTION_SCREEN_ON:");
+        int offIdx = service.indexOf("case Intent.ACTION_SCREEN_OFF:", onIdx);
+        assertTrue(onIdx > 0 && offIdx > onIdx);
+        String onBlock = service.substring(onIdx, offIdx);
+        assertFalse("ACTION_SCREEN_ON must not extract wallpaper", onBlock.contains("Wallpaper"));
+    }
+
+    @Test
+    public void shaderBoundsRadiusCoversEveryNonFullscreenModeAndUnboundedForFullscreen() {
+        for (AnimationCatalog.Entry e : AnimationCatalog.all()) {
+            float r = LiquidDropView.shaderBoundsRadiusPx(e.id, 436.8f, 135.2f);
+            if (AnimationCatalog.isFullscreen(e.id)) {
+                assertTrue("Fullscreen mode " + e.id + " must be unbounded", Float.isInfinite(r));
+            } else {
+                // Must comfortably exceed the AGSL edgeSafety cutoff (1.08 * localMaxRadius)
+                assertTrue("Non-fullscreen mode " + e.id + " margin too tight: " + r, r >= 436.8f * 1.35f);
+            }
+        }
+    }
 }

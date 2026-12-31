@@ -147,6 +147,9 @@ public final class UdfpsSensorMonitor {
     private final Listener listener;
     private final Object lock = new Object();
     private volatile boolean running = false;
+    /** False while unlocked, unless a late fingerprint auth result is still expected. */
+    private volatile boolean accepting = true;
+    private volatile int startCount = 0;
     private Process process;
     private int childPid = -1;
     private Thread worker;
@@ -157,6 +160,15 @@ public final class UdfpsSensorMonitor {
 
     public boolean isRunning() {
         return running;
+    }
+
+    public int startCount() { return startCount; }
+
+    public boolean isAccepting() { return accepting; }
+
+    /** Gates delivery without stopping the logcat reader. */
+    public void setAccepting(boolean value) {
+        accepting = value;
     }
 
     /**
@@ -177,6 +189,7 @@ public final class UdfpsSensorMonitor {
         synchronized (lock) {
             if (running) return;
             running = true;
+            startCount++;
             worker = new Thread(this::runLoop, "GlassFP-Udfps");
             worker.setDaemon(true);
             worker.start();
@@ -206,10 +219,13 @@ public final class UdfpsSensorMonitor {
         } catch (Throwable ignored) {}
         int failures = 0;
         final Debouncer debouncer = new Debouncer();
-        while (running && failures <= 4) {
+        // Persistent: keep restarting (capped backoff) for the whole service lifetime.
+        while (running) {
             Process p = null;
             try {
+                long suStartNs = PerfStats.DEBUG_PERF ? System.nanoTime() : 0L;
                 p = new ProcessBuilder("su", "-c", monitorCommand()).redirectErrorStream(true).start();
+                if (PerfStats.DEBUG_PERF) PerfStats.logRootExec("udfps:logcat", suStartNs);
                 synchronized (lock) {
                     if (!running) {
                         cleanup(p, -1);
@@ -230,6 +246,10 @@ public final class UdfpsSensorMonitor {
                                 if (!stale) childPid = pid;
                             }
                             if (stale) cleanup(null, pid);
+                            continue;
+                        }
+                        if (!accepting) {
+                            // Unlocked: drop the line here, no classification side effects on main.
                             continue;
                         }
                         Event e = classifyLine(line);
@@ -253,38 +273,20 @@ public final class UdfpsSensorMonitor {
                 cleanup(p, pid);
             }
             if (!running) return;
-            failures++;
+            failures = Math.min(failures + 1, 64);
             try {
-                Thread.sleep(1500L * failures);
+                Thread.sleep(PersistentReaderPolicy.restartBackoffMs(failures));
             } catch (InterruptedException e) {
                 return;
             }
         }
-        synchronized (lock) {
-            running = false;
-        }
     }
 
     private static void cleanup(Process p, int pid) {
+        // Closing su stdin signals the watcher, which kills logcat. No extra su kill session.
         if (p != null) {
             try { p.getOutputStream().close(); } catch (Throwable ignored) {}
-            try { p.destroyForcibly(); } catch (Throwable ignored) {}
-        }
-        if (pid > 1) {
-            Thread killer = new Thread(() -> {
-                Process k = null;
-                try {
-                    String cmd = "if [ -r /proc/" + pid + "/cmdline ]; then "
-                        + "case $(tr '\\0' ' ' < /proc/" + pid + "/cmdline) in "
-                        + "logcat*) kill " + pid + " 2>/dev/null;; esac; fi";
-                    k = new ProcessBuilder("su", "-c", cmd).redirectErrorStream(true).start();
-                    if (!k.waitFor(3, TimeUnit.SECONDS)) k.destroyForcibly();
-                } catch (Throwable ignored) {
-                    if (k != null) k.destroyForcibly();
-                }
-            }, "GlassFP-Udfps-kill");
-            killer.setDaemon(true);
-            killer.start();
+            try { p.destroy(); } catch (Throwable ignored) {}
         }
     }
 }

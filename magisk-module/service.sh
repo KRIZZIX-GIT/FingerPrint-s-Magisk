@@ -3,10 +3,9 @@ MODDIR=${0%/*}
 PKG=com.custom.glassfp
 SVC_FULL=com.custom.glassfp/com.custom.glassfp.TouchDetectorOverlayService
 SVC_SHORT=com.custom.glassfp/.TouchDetectorOverlayService
-LOG=/data/adb/fingerprints_root.log
-
+# No log file and no log output: the watchdog stays silent.
 log_msg() {
-  echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> "$LOG"
+  :
 }
 
 # Returns 0 if the colon-separated list $1 contains our service.
@@ -130,7 +129,6 @@ if [ "$1" = "rearm" ]; then
 fi
 
 (
-  : > "$LOG"
   while [ "$(getprop sys.boot_completed)" != "1" ]; do
     module_gone && exit 0
     sleep 2
@@ -165,10 +163,19 @@ fi
   fi
   notify_reload
 
+  is_locked_awake() {
+    dumpsys power 2>/dev/null | grep -q "mWakefulness=Awake" || return 1
+    dumpsys window policy 2>/dev/null | grep -q "showing=true"
+  }
+
   last_user=$(current_user)
   while :; do
-    sleep 45
+    sleep 300
     module_gone && exit 0
+    # Never spawn settings/content app_process VMs while the user is on the awake lockscreen.
+    if is_locked_awake; then
+      continue
+    fi
     user=$(current_user)
     if [ "$user" != "$last_user" ]; then
       grant_permissions

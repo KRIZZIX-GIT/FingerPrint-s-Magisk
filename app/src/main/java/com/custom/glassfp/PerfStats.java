@@ -13,6 +13,13 @@ public final class PerfStats {
     public static final String TAG = "GlassFP-Perf";
     public static final boolean DEBUG_PERF = BuildConfig.DEBUG_PERF;
 
+    /** Logs root process spawns and durations in perf/debug builds only (no-op in release). */
+    public static void logRootExec(String label, long startNs) {
+        if (!DEBUG_PERF) return;
+        float ms = Math.max(0f, (System.nanoTime() - startNs) / 1_000_000f);
+        Log.i(TAG, String.format(Locale.US, "root-exec dur=%.2fms cmd=%s", ms, label));
+    }
+
     private static final int MAX_FRAMES = 512;
 
     private final float[] frameDeltasMs = DEBUG_PERF ? new float[MAX_FRAMES] : null;
@@ -23,6 +30,7 @@ public final class PerfStats {
     private String pendingSource = "";
     private boolean pendingPrewarmed = false;
     private int activeMode = -1;
+    private boolean hadOverlap = false;
 
     public void onTrigger(long triggerNs, String source, boolean prewarmed, int mode) {
         if (!DEBUG_PERF) return;
@@ -30,14 +38,17 @@ public final class PerfStats {
         pendingSource = source != null ? source : "unknown";
         pendingPrewarmed = prewarmed;
         activeMode = mode;
-        frameCount = 0;
-        lastFrameNs = 0L;
-        animStartNs = triggerNs;
+        if (frameCount == 0) {
+            lastFrameNs = 0L;
+            animStartNs = triggerNs;
+            hadOverlap = false;
+        }
     }
 
-    public void onFrame(long nowNs, int mode) {
+    public void onFrame(long nowNs, int mode, boolean overlap) {
         if (!DEBUG_PERF) return;
         activeMode = mode;
+        if (overlap) hadOverlap = true;
         if (pendingTriggerNs > 0L) {
             float latencyMs = Math.max(0f, (nowNs - pendingTriggerNs) / 1_000_000f);
             Log.i(TAG, String.format(Locale.US,
@@ -55,6 +66,7 @@ public final class PerfStats {
         if (!DEBUG_PERF) return;
         if (frameCount <= 0) {
             lastFrameNs = 0L;
+            hadOverlap = false;
             return;
         }
         float sum = 0f;
@@ -74,10 +86,11 @@ public final class PerfStats {
         float p95 = sorted[Math.min(frameCount - 1, Math.round((frameCount - 1) * 0.95f))];
         float durMs = animStartNs > 0L ? (nowNs - animStartNs) / 1_000_000f : sum;
         Log.i(TAG, String.format(Locale.US,
-            "anim-summary mode=%d frames=%d avg=%.2fms p95=%.2fms max=%.2fms jank120=%d jank60=%d dur=%.0fms",
-            activeMode, frameCount + 1, avg, p95, max, jank120, jank60, durMs));
+            "anim-summary mode=%d frames=%d avg=%.2fms p95=%.2fms max=%.2fms jank120=%d jank60=%d overlap=%s dur=%.0fms",
+            activeMode, frameCount + 1, avg, p95, max, jank120, jank60, hadOverlap, durMs));
         frameCount = 0;
         lastFrameNs = 0L;
         animStartNs = 0L;
+        hadOverlap = false;
     }
 }

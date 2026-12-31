@@ -97,20 +97,7 @@ public final class UdfpsLocator {
     }
 
     private static String runRoot(String cmd) {
-        Process p = null;
-        try {
-            p = new ProcessBuilder("su", "-c", cmd).redirectErrorStream(true).start();
-            StringBuilder sb = new StringBuilder();
-            try (BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream()))) {
-                String line;
-                while ((line = r.readLine()) != null && sb.length() < 400_000) sb.append(line).append('\n');
-            }
-            if (!p.waitFor(4, TimeUnit.SECONDS)) p.destroy();
-            return sb.toString();
-        } catch (Throwable t) {
-            return "";
-        } finally {
-            if (p != null) p.destroy();
-        }
+        String out = RootShell.exec(cmd, 4_000);
+        return out == null ? "" : out;
     }
 }

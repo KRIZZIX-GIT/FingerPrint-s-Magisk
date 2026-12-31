@@ -37,7 +37,7 @@ public class RootTouchMonitor {
     private static final int ABS_MT_TRACKING_ID = 0x0039;
 
     private static final int MAX_SLOTS = 16;
-    private static final int MAX_RESTARTS = 4;
+    /** Persistent reader: restart forever (with capped backoff) if the root process dies. */
 
     private static final Pattern DEVICE_HEADER_PATTERN =
         Pattern.compile("^add device\\s+\\d+:\\s*(/dev/input/event\\d+)\\s*$");
@@ -258,6 +258,10 @@ public class RootTouchMonitor {
 
     private final Object lock = new Object();
     private volatile boolean running = false;
+    /** False while unlocked: events are read and dropped in the reader thread. */
+    private volatile boolean accepting = true;
+    private volatile int acceptEpoch = 0;
+    private volatile int startCount = 0;
     private volatile Process activeProcess = null;
     private Thread workerThread = null;
     private static volatile TouchDeviceInfo sharedCachedDevice = null;
@@ -279,6 +283,20 @@ public class RootTouchMonitor {
         return running;
     }
 
+    public int startCount() { return startCount; }
+
+    public boolean isAccepting() { return accepting; }
+
+    /**
+     * Gates delivery without stopping the root reader. Resuming bumps an epoch so the parser
+     * state from touches made while unlocked is discarded before the next event is parsed.
+     */
+    public void setAccepting(boolean value) {
+        if (accepting == value) return;
+        if (value) acceptEpoch++;
+        accepting = value;
+    }
+
     public TouchDeviceInfo getCachedDevice() {
         return cachedDevice != null ? cachedDevice : sharedCachedDevice;
     }
@@ -291,6 +309,7 @@ public class RootTouchMonitor {
         synchronized (lock) {
             if (running) return;
             running = true;
+            startCount++;
             Log.i(TAG, "start() requested, eventSize=" + eventSize);
             workerThread = new Thread(this::runLoop, "GlassFP-RootTouch");
             workerThread.setDaemon(true);
@@ -312,7 +331,7 @@ public class RootTouchMonitor {
         if (procToKill != null || threadToInterrupt != null) {
             Log.i(TAG, "stop() called");
         }
-        killCatProcess();
+        // Closing su's stdin makes the wrapper kill its cat child; no extra su session.
         destroyProcessQuietly(procToKill);
         if (threadToInterrupt != null) {
             threadToInterrupt.interrupt();
@@ -323,26 +342,15 @@ public class RootTouchMonitor {
      * Streams raw input events. The shell reports its own PID and then execs cat, so that PID
      * is the cat process itself.
      */
+    /**
+     * Streams raw input events. cat runs as a child; when the app closes the su pipe (stdin EOF)
+     * or su exits, the wrapper kills cat, so stopping never needs a separate root kill command.
+     */
     static String monitorCommand(String path) {
-        return "echo GLASSFP_PID=$$ >&2; exec cat " + path;
-    }
-
-    /** Kills the root-side `cat` child explicitly (destroying `su` alone can orphan it). */
-    private void killCatProcess() {
-        final int pid = catPid;
-        catPid = -1;
-        if (pid <= 1) return;
-        Thread killer = new Thread(() -> {
-            Process k = null;
-            try {
-                k = new ProcessBuilder("su", "-c", "case \"$(tr '\\0' ' ' < /proc/" + pid + "/cmdline 2>/dev/null)\" in *cat*/dev/input/event*) kill " + pid + ";; esac").redirectErrorStream(true).start();
-                if (!k.waitFor(3, TimeUnit.SECONDS)) destroyProcessQuietly(k);
-            } catch (Throwable ignored) {
-                destroyProcessQuietly(k);
-            }
-        }, "GlassFP-RootTouch-kill");
-        killer.setDaemon(true);
-        killer.start();
+        return "exec 3<&0; cat " + path + " & CPID=$!; echo GLASSFP_PID=$CPID >&2; "
+            + "( read -r _ <&3; kill $CPID 2>/dev/null ) >/dev/null 2>&1 & WPID=$!; "
+            + "trap 'kill $CPID $WPID 2>/dev/null' EXIT HUP TERM INT; "
+            + "wait $CPID";
     }
 
     private void runLoop() {
@@ -350,7 +358,7 @@ public class RootTouchMonitor {
             android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_DISPLAY);
         } catch (Throwable ignored) {}
         int restarts = 0;
-        while (running && restarts <= MAX_RESTARTS) {
+        while (running) {
             TouchDeviceInfo dev = cachedDevice != null ? cachedDevice : sharedCachedDevice;
             if (dev == null) {
                 dev = discoverTouchDevice();
@@ -360,9 +368,14 @@ public class RootTouchMonitor {
                 cachedDevice = dev;
             }
             if (dev == null) {
-                Log.w(TAG, "No touchscreen device found via getevent -p (or root denied)");
-                running = false;
-                return;
+                Log.w(TAG, "No touchscreen device found via getevent -p (or root denied); retrying");
+                restarts++;
+                try {
+                    Thread.sleep(PersistentReaderPolicy.restartBackoffMs(restarts));
+                } catch (InterruptedException e) {
+                    return;
+                }
+                continue;
             }
 
             Process proc = null;
@@ -372,9 +385,11 @@ public class RootTouchMonitor {
                 // struct input_event bytes with direct write() syscalls — no buffering.
                 // cat runs in background so its PID can be reported on stderr and killed on stop().
                 String cmd = monitorCommand(dev.path);
+                long suStartNs = PerfStats.DEBUG_PERF ? System.nanoTime() : 0L;
                 proc = new ProcessBuilder("su", "-c", cmd)
                     .redirectErrorStream(false)
                     .start();
+                if (PerfStats.DEBUG_PERF) PerfStats.logRootExec("root-touch:cat " + dev.path, suStartNs);
                 synchronized (lock) {
                     if (!running) {
                         destroyProcessQuietly(proc);
@@ -397,6 +412,8 @@ public class RootTouchMonitor {
                 final byte[] buf = new byte[eventSize];
                 final int[] ev = new int[3];
                 long eventsRead = 0;
+                int seenEpoch = acceptEpoch;
+                boolean wasAccepting = accepting;
                 InputStream in = proc.getInputStream();
                 final MtEventParser.RawTouchCallback callback = new MtEventParser.RawTouchCallback() {
                     @Override public void onRawTouchDown(int rawX, int rawY) {
@@ -407,8 +424,21 @@ public class RootTouchMonitor {
                     }
                 };
                 while (running && readFully(in, buf, eventSize)) {
-                    if (!decodeInputEvent(buf, 0, eventSize, ev)) break;
                     eventsRead++;
+                    boolean acc = accepting;
+                    if (!acc) {
+                        // Unlocked: drop the event without decoding or posting to the main thread.
+                        wasAccepting = false;
+                        continue;
+                    }
+                    int epoch = acceptEpoch;
+                    if (!wasAccepting || epoch != seenEpoch) {
+                        // Acceptance resumed: forget slot state left over from unlocked touches.
+                        parser.reset();
+                        seenEpoch = epoch;
+                        wasAccepting = true;
+                    }
+                    if (!decodeInputEvent(buf, 0, eventSize, ev)) break;
                     parser.feedEvent(ev[0], ev[1], ev[2], callback);
                 }
 
@@ -428,7 +458,6 @@ public class RootTouchMonitor {
                     Log.w(TAG, "raw input loop interrupted/error: " + t.getMessage());
                 }
             } finally {
-                killCatProcess();
                 synchronized (lock) {
                     if (activeProcess == proc) {
                         activeProcess = null;
@@ -438,17 +467,14 @@ public class RootTouchMonitor {
             }
 
             if (!running) return;
-            restarts++;
+            restarts = Math.min(restarts + 1, 64);
             cachedDevice = null; // re-discover on unexpected exit
             sharedCachedDevice = null;
             try {
-                Thread.sleep(1500L);
+                Thread.sleep(PersistentReaderPolicy.restartBackoffMs(restarts));
             } catch (InterruptedException e) {
                 return;
             }
-        }
-        synchronized (lock) {
-            running = false;
         }
     }
 
@@ -471,8 +497,8 @@ public class RootTouchMonitor {
                                 int reported = Integer.parseInt(s.substring("GLASSFP_PID=".length()).trim());
                                 catPid = reported;
                                 Log.i(TAG, "cat pid=" + reported);
-                                // Stopped before the root shell reported its PID.
-                                if (!running || activeProcess != proc) killCatProcess();
+                                // Stopped before the root shell reported its PID: close the pipe.
+                                if (!running || activeProcess != proc) destroyProcessQuietly(proc);
                             } catch (NumberFormatException ignored) {}
                         }
                     } else {
@@ -579,27 +605,12 @@ public class RootTouchMonitor {
     }
 
     public static TouchDeviceInfo discoverTouchDevice() {
-        Process p = null;
         try {
-            p = new ProcessBuilder("su", "-c", "getevent -p").redirectErrorStream(true).start();
-            StringBuilder sb = new StringBuilder();
-            try (BufferedReader br = new BufferedReader(new InputStreamReader(p.getInputStream()))) {
-                String line;
-                while ((line = br.readLine()) != null) {
-                    sb.append(line).append('\n');
-                }
-            }
-            boolean finished = p.waitFor(5, TimeUnit.SECONDS);
-            if (!finished) {
-                destroyProcessQuietly(p);
-                return null;
-            }
-            if (p.exitValue() != 0) {
-                return null;
-            }
-            return parseGeteventP(sb.toString());
+            // Through the persistent root shell: no extra su session.
+            String out = RootShell.exec("getevent -p", 5_000);
+            if (out == null) return null;
+            return parseGeteventP(out);
         } catch (Throwable t) {
-            destroyProcessQuietly(p);
             return null;
         }
     }

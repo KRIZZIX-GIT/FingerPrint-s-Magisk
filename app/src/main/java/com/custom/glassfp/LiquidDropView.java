@@ -68,6 +68,7 @@ public class LiquidDropView extends View {
 
     private static final String SHADER_SOURCE =
         "uniform shader uBg;\n" +
+        "uniform shader uBgSoft;\n" +
         "uniform float uHasBg;\n" +
         "uniform float2 uResolution;\n" +
         "uniform float2 uScreenOffset;\n" +
@@ -108,6 +109,11 @@ public class LiquidDropView extends View {
         "\n" +
         "half4 sampleBg(float2 localCoord, float2 shift) {\n" +
         "    if (uHasBg > 0.5) {\n" +
+        "        // Emoji ring: refract a pre-blurred, downscaled wallpaper so a sharp wallpaper edge\n" +
+        "        // (or a small offset of it) cannot show up as a hard cut across the glass ring.\n" +
+        "        if (uMode > 7.5 && uMode < 8.5) {\n" +
+        "            return uBgSoft.eval(localCoord + uScreenOffset + shift);\n" +
+        "        }\n" +
         "        return uBg.eval(localCoord + uScreenOffset + shift);\n" +
         "    }\n" +
         "    float2 uv = (localCoord + shift) / max(uResolution, float2(1.0));\n" +
@@ -404,6 +410,11 @@ public class LiquidDropView extends View {
     private Paint fallbackRingPaint;
     private Paint fallbackGlowPaint;
     private Shader currentBgShader;
+    private Shader softBgShader;
+    private boolean softBgDirty = true;
+    private Bitmap softSourceBitmap;
+    private int softSourceW;
+    private int softSourceH;
     private boolean extraBgDirty = true;
     private final PerfStats perfStats = new PerfStats();
     private final Paint emojiBitmapPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
@@ -918,6 +929,16 @@ private boolean animActive = false;
         bgMatrix.postTranslate(dx, dy);
         bgShader.setLocalMatrix(bgMatrix);
         currentBgShader = bgShader;
+        // v3.4: the blurred copy depends only on the bitmap and screen size. Rebuilding it on every
+        // setBackground (config reload, wallpaper reload, each catalog thumbnail) repeated the
+        // downscale work on the main thread.
+        if (softBgShader == null || softSourceBitmap != bmp || softSourceW != screenW || softSourceH != screenH) {
+            softBgShader = sharedSoftBackground(bmp, screenW, screenH);
+            softSourceBitmap = bmp;
+            softSourceW = screenW;
+            softSourceH = screenH;
+            softBgDirty = true;
+        }
         baseBgDirty = true;
         extraBgDirty = true;
         hasRealBg = true;
@@ -962,6 +983,17 @@ private boolean animActive = false;
 
     public boolean isRunning() {
         return animActive;
+    }
+
+    /** Stops any active animation and returns the view to quiet INVISIBLE standby without releasing shaders. */
+    public void resetStandby() {
+        cancelRevealAnimation();
+        animActive = false;
+        instanceCount = 0;
+        onAnimEnd = null;
+        hideIdleIconDuringTouch = false;
+        touchPopScale = 1f;
+        setVisibility(View.INVISIBLE);
     }
 
     public void triggerDrop(Runnable onEnd) {
@@ -1074,25 +1106,31 @@ private boolean animActive = false;
             return;
         }
 
-        perfStats.onFrame(nowNs, animMode);
+        boolean overlapping = instanceCount > 1;
+        perfStats.onFrame(nowNs, animMode, overlapping);
 
         boolean newEffect = AnimationCatalog.isNewEffect(animMode);
         for (int i = 0; i < instanceCount; i++) {
+            boolean fadingOverlap = overlapping && i < instanceCount - 1 && instanceFadeNs[i] > 0L;
             float elapsedMs = (nowNs - instanceStarts[i]) / 1_000_000f;
             AnimationTiming.computeFrame(elapsedMs, baseDurationMs, animSpeedMultiplier,
                 tailMode, tailDelayMs, instanceFrame);
             float progress = instanceFrame.progress;
             float frameAlpha = instanceFrame.alpha * overlapFade(i, nowNs);
             int layerAlpha = Math.min(255, Math.max(0, Math.round(frameAlpha * 255f)));
-            if (layerAlpha <= 1) continue;
+            if (layerAlpha <= (fadingOverlap ? 14 : 1)) continue;
 
-            if (newEffect) {
-                drawExtra(canvas, w, h, progress, layerAlpha);
-            } else {
-                drawBaseShader(canvas, w, h, progress, layerAlpha);
+            // In Emoji mode during overlap, draw the base glass ring once (for the newest active
+            // instance) and keep both emoji particle bursts visible without doubling the shader pass.
+            if (!(fadingOverlap && animMode == MODE_EMOJI)) {
+                if (newEffect) {
+                    drawExtra(canvas, w, h, progress, layerAlpha);
+                } else {
+                    drawBaseShader(canvas, w, h, progress, layerAlpha);
+                }
             }
             if (animMode == MODE_EMOJI) {
-                drawEmojiBurstParticles(canvas, progress, frameAlpha);
+                drawEmojiBurstParticles(canvas, progress, frameAlpha, !fadingOverlap);
             }
         }
 
@@ -1167,6 +1205,58 @@ private boolean animActive = false;
         return b;
     }
 
+    /**
+     * Downscaled + blurred copy of the wallpaper (about 1/16 resolution, bilinear filtering),
+     * mapped to the screen exactly like the full wallpaper shader. Used by the Emoji ring.
+     */
+    private static final Object SOFT_LOCK = new Object();
+    private static java.lang.ref.WeakReference<Bitmap> softCacheBitmap;
+    private static Shader softCacheShader;
+    private static int softCacheW;
+    private static int softCacheH;
+
+    /** Shared across views: one blurred copy per wallpaper bitmap and screen size. */
+    static Shader sharedSoftBackground(Bitmap bmp, int screenW, int screenH) {
+        synchronized (SOFT_LOCK) {
+            Bitmap cached = softCacheBitmap != null ? softCacheBitmap.get() : null;
+            if (softCacheShader != null && cached == bmp && softCacheW == screenW && softCacheH == screenH) {
+                return softCacheShader;
+            }
+        }
+        Shader built = buildSoftBackground(bmp, screenW, screenH);
+        synchronized (SOFT_LOCK) {
+            softCacheBitmap = new java.lang.ref.WeakReference<>(bmp);
+            softCacheShader = built;
+            softCacheW = screenW;
+            softCacheH = screenH;
+        }
+        return built;
+    }
+
+    private static Shader buildSoftBackground(Bitmap bmp, int screenW, int screenH) {
+        try {
+            int dw = Math.max(1, bmp.getWidth() / 8);
+            int dh = Math.max(1, bmp.getHeight() / 8);
+            Bitmap small = Bitmap.createScaledBitmap(bmp, dw, dh, true);
+            Bitmap tiny = Bitmap.createScaledBitmap(small, Math.max(1, dw / 2), Math.max(1, dh / 2), true);
+            Bitmap soft = Bitmap.createScaledBitmap(tiny, dw, dh, true);
+            if (small != bmp && small != soft) small.recycle();
+            if (tiny != soft) tiny.recycle();
+            BitmapShader sh = new BitmapShader(soft, Shader.TileMode.MIRROR, Shader.TileMode.MIRROR);
+            sh.setFilterMode(BitmapShader.FILTER_MODE_LINEAR);
+            Matrix m = new Matrix();
+            float scale = Math.max((float) screenW / soft.getWidth(), (float) screenH / soft.getHeight());
+            float dx = (screenW - soft.getWidth() * scale) * 0.5f;
+            float dy = (screenH - soft.getHeight() * scale) * 0.5f;
+            m.setScale(scale, scale);
+            m.postTranslate(dx, dy);
+            sh.setLocalMatrix(m);
+            return sh;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
     private void ensureDummyBackground() {
         if (!bgShaderBound || currentBgShader == null) {
             currentBgShader = new BitmapShader(getDummyBgBitmap(), Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
@@ -1211,6 +1301,40 @@ private boolean animActive = false;
         }
     }
 
+    /**
+     * Computes the conservative shader draw half-extent for a mode, covering ring thickness,
+     * glow, spring overshoot, and refraction displacement without clipping. Returns
+     * {@link Float#POSITIVE_INFINITY} for fullscreen effects.
+     */
+    static float shaderBoundsRadiusPx(int animMode, float localMaxRadius, float startRadius) {
+        if (AnimationCatalog.isFullscreen(animMode)) return Float.POSITIVE_INFINITY;
+        float base = Math.max(localMaxRadius, startRadius);
+        return base * 1.40f;
+    }
+
+    /**
+     * Draws only the active bounding box for non-fullscreen effects (whose AGSL shaders fade to
+     * alpha 0 at ~1.08 * localMaxRadius), cutting GPU fill-rate while preserving a generous margin.
+     */
+    private void drawShaderRect(Canvas canvas, int w, int h, Paint p) {
+        if (thumbnailMode) {
+            canvas.drawRect(0f, 0f, (float) w, (float) h, p);
+            return;
+        }
+        float r = shaderBoundsRadiusPx(animMode, localMaxRadius, startRadius);
+        if (Float.isInfinite(r)) {
+            canvas.drawRect(0f, 0f, (float) w, (float) h, p);
+            return;
+        }
+        float left = Math.max(0f, centerX - r);
+        float top = Math.max(0f, centerY - r);
+        float right = Math.min((float) w, centerX + r);
+        float bottom = Math.min((float) h, centerY + r);
+        if (right > left && bottom > top) {
+            canvas.drawRect(left, top, right, bottom, p);
+        }
+    }
+
     private void drawBaseShader(Canvas canvas, int w, int h, float progress, int layerAlpha) {
         ensureDummyBackground();
         if (!ensureBaseShader()) {
@@ -1218,9 +1342,12 @@ private boolean animActive = false;
             return;
         }
         try {
-            if (baseBgDirty) {
+            if (baseBgDirty || softBgDirty) {
                 shader.setInputShader("uBg", currentBgShader);
+                // Every declared child shader must be bound; fall back to the sharp wallpaper.
+                shader.setInputShader("uBgSoft", softBgShader != null ? softBgShader : currentBgShader);
                 baseBgDirty = false;
+                softBgDirty = false;
             }
             float maxDistX = Math.max(centerX, w - centerX);
             float maxDistY = Math.max(centerY, h - centerY);
@@ -1235,7 +1362,7 @@ private boolean animActive = false;
             shader.setFloatUniform("uProgress", progress);
             shader.setFloatUniform("uMode", (float) animMode);
             paint.setAlpha(layerAlpha);
-            canvas.drawRect(0f, 0f, (float) w, (float) h, paint);
+            drawShaderRect(canvas, w, h, paint);
             if (layerAlpha != 255) paint.setAlpha(255);
         } catch (Throwable t) {
             baseShaderFailed = true;
@@ -1267,7 +1394,7 @@ private boolean animActive = false;
             extraShader.setFloatUniform("uProgress", progress);
             extraShader.setFloatUniform("uMode", (float) animMode);
             extraPaint.setAlpha(layerAlpha);
-            canvas.drawRect(0f, 0f, (float) w, (float) h, extraPaint);
+            drawShaderRect(canvas, w, h, extraPaint);
             if (layerAlpha != 255) extraPaint.setAlpha(255);
         } catch (Throwable t) {
             extraShaderFailedMode = animMode;
@@ -1330,10 +1457,10 @@ private boolean animActive = false;
             return;
         }
         drawBaseShader(canvas, w, h, progress, 255);
-        if (animMode == MODE_EMOJI) drawEmojiBurstParticles(canvas, progress, 1f);
+        if (animMode == MODE_EMOJI) drawEmojiBurstParticles(canvas, progress, 1f, true);
     }
 
-    private void drawEmojiBurstParticles(Canvas canvas, float progress, float frameAlpha) {
+    private void drawEmojiBurstParticles(Canvas canvas, float progress, float frameAlpha, boolean drawHalo) {
         float baseScale = thumbnailMode ? localMaxRadius * 0.60f : Math.max(140f, localMaxRadius * 0.60f);
         int bucketPx = EmojiBitmapCache.bucketSizePx(baseScale * 0.46f);
         Bitmap haloBmp = EmojiBitmapCache.getHalo();
@@ -1388,7 +1515,7 @@ private boolean animActive = false;
             float glyphSize = baseScale * p.sizeMult * popScale;
             float haloR = glyphSize * 0.72f;
 
-            if (haloBmp != null) {
+            if (drawHalo && haloBmp != null) {
                 emojiHaloBitmapPaint.setAlpha(alphaByte);
                 emojiDstRect.set(px - haloR, py - haloR, px + haloR, py + haloR);
                 canvas.drawBitmap(haloBmp, null, emojiDstRect, emojiHaloBitmapPaint);

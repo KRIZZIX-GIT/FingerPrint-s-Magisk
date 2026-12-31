@@ -1,6 +1,6 @@
 id=fingerprints_root
 name=FingerPrint-s (Magisk Edition)
-version=v3.0
-versionCode=300
+version=v3.5
+versionCode=350
 author=KRIZZIX & GROK
 description=Root-only fingerprint unlock animation module for AOSP / Pixel / Lineage-based ROMs (Android 15-18). Auto-managed via Magisk service.sh.

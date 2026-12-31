@@ -10,8 +10,8 @@ android {
         applicationId = "com.custom.glassfp"
         minSdk = 34
         targetSdk = 34
-        versionCode = 300
-        versionName = "3.0-magisk"
+        versionCode = 350
+        versionName = "3.5-magisk"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -25,7 +25,9 @@ android {
             buildConfigField("boolean", "DEBUG_PERF", "true")
         }
         release {
-            isMinifyEnabled = false
+            // R8 strips android.util.Log calls in release (see proguard-rules.pro).
+            isMinifyEnabled = true
+            isShrinkResources = false
             signingConfig = signingConfigs.getByName("debug")
             buildConfigField("boolean", "DEBUG_PERF", "false")
             proguardFiles(
